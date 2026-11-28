@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(String(init.body)) });
     const r = replies.shift() ?? { json: {} };
-    return new Response(JSON.stringify(r.json), { status: r.status ?? 200 });
+    return new Response(JSON.stringify(r.json), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -157,5 +157,23 @@ describe("answerViaApi — new engines", () => {
     state.ai.upstageApiKey = "bad";
     replies.push({ status: 401, json: { error: { message: "Your API key is invalid." } } });
     await expect(answerViaApi(req("solar"), "")).rejects.toBeInstanceOf(EngineUnavailableError);
+  });
+});
+
+describe("answerViaApi — usage is recorded per billed response", () => {
+  it("Claude: records an empty answer, and a paused round before a later error", async () => {
+    state.ai.anthropicApiKey = "a-key";
+    const msg = (stop_reason: string, content: unknown[]) => ({
+      json: { id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5", content, stop_reason, usage: { input_tokens: 1000, output_tokens: 100 } },
+    });
+    replies.push(msg("end_turn", []));
+    await expect(answerViaApi(req("claude", "US"), "")).rejects.toBeInstanceOf(EngineUnavailableError);
+    expect(state.usage).toHaveLength(1);
+    state.usage = [];
+    replies.push(msg("pause_turn", [{ type: "text", text: "partial", citations: [] }]));
+    replies.push({ status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "bad" } } });
+    await expect(answerViaApi(req("claude", "US"), "")).rejects.toThrow();
+    expect(state.usage).toHaveLength(1);
+    expect(state.usage[0]).toMatchObject({ provider: "anthropic", feature: "ai_tracking" });
   });
 });

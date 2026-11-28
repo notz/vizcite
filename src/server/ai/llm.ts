@@ -148,7 +148,7 @@ function approximateLocation(loc: LlmRequest["userLocation"]) {
 }
 
 async function viaAnthropic<S extends z.ZodType | undefined>(req: LlmRequest<S>, apiKey: string, model: string): Promise<LlmResult<Parsed<S>>> {
-  const client = new Anthropic({ apiKey, timeout: req.timeoutMs ?? 10 * 60_000 });
+  const client = new Anthropic({ apiKey, timeout: req.timeoutMs ?? 10 * 60_000, maxRetries: 1 });
   const tools = req.webSearch
     ? [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: 5, ...approximateLocation(req.userLocation) }]
     : undefined;
@@ -162,18 +162,26 @@ async function viaAnthropic<S extends z.ZodType | undefined>(req: LlmRequest<S>,
     fallbacks: "default" as const,
     ...(req.effort ? { output_config: { effort: req.effort } } : {}),
   };
-  let message;
-  let data: unknown;
-  if (req.schema && !req.webSearch) {
-    const parsed = await client.beta.messages.parse({
-      ...base,
-      output_config: { ...(req.effort ? { effort: req.effort } : {}), format: betaZodOutputFormat(req.schema) },
-    });
-    message = parsed;
-    data = parsed.parsed_output;
-  } else {
-    message = await client.beta.messages.create(base);
-  }
+  // `create` (not `parse`): the SDK's parse throws on an invalid answer before we could record its cost.
+  const message = await client.beta.messages.create(
+    req.schema && !req.webSearch
+      ? { ...base, output_config: { ...(req.effort ? { effort: req.effort } : {}), format: betaZodOutputFormat(req.schema) } }
+      : base,
+  );
+  const searches = message.usage.server_tool_use?.web_search_requests ?? 0;
+  const costUsd = estimateCost("anthropic", model, message.usage.input_tokens, message.usage.output_tokens, searches);
+  // Record as soon as the billed response arrives, before refusal / parse checks can throw.
+  await recordUsage({
+    provider: "anthropic",
+    feature: req.purpose,
+    endpoint: model,
+    units: message.usage.input_tokens + message.usage.output_tokens,
+    costUsd,
+    projectId: req.projectId,
+    workspaceId: req.workspaceId,
+    userId: req.userId,
+    meta: req.meta,
+  });
   if (message.stop_reason === "refusal") throw new Error("The model declined this request.");
   let text = "";
   const citations: { url: string; title?: string }[] = [];
@@ -187,23 +195,10 @@ async function viaAnthropic<S extends z.ZodType | undefined>(req: LlmRequest<S>,
       for (const r of block.content) if (r.type === "web_search_result") citations.push({ url: r.url, title: r.title });
     }
   }
-  if (req.schema && data == null) data = req.schema.parse(extractJson(text));
-  const searches = message.usage.server_tool_use?.web_search_requests ?? 0;
-  const costUsd = estimateCost("anthropic", model, message.usage.input_tokens, message.usage.output_tokens, searches);
-  await recordUsage({
-    provider: "anthropic",
-    feature: req.purpose,
-    endpoint: model,
-    units: message.usage.input_tokens + message.usage.output_tokens,
-    costUsd,
-    projectId: req.projectId,
-    workspaceId: req.workspaceId,
-    userId: req.userId,
-    meta: req.meta,
-  });
+  const data = req.schema ? req.schema.parse(extractJson(text)) : text;
   return {
     text,
-    data: (req.schema ? data : text) as Parsed<S>,
+    data: data as Parsed<S>,
     provider: "anthropic",
     model: message.model,
     citations: dedupeCitations(citations),
@@ -221,10 +216,10 @@ async function viaOpenAiCompatible<S extends z.ZodType | undefined>(
     apiKey,
     baseURL: provider === "openrouter" ? "https://openrouter.ai/api/v1" : undefined,
     timeout: req.timeoutMs ?? 10 * 60_000,
+    maxRetries: 1,
   });
   const citations: { url: string; title?: string }[] = [];
   let text = "";
-  let data: unknown;
   let inputTokens = 0;
   let outputTokens = 0;
   let searches = 0;
@@ -249,28 +244,20 @@ async function viaOpenAiCompatible<S extends z.ZodType | undefined>(
     }
     inputTokens = res.usage?.input_tokens ?? 0;
     outputTokens = res.usage?.output_tokens ?? 0;
-    if (req.schema) data = req.schema.parse(extractJson(text));
   } else {
     const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [];
     if (req.system) messages.push({ role: "system", content: req.system });
     messages.push({ role: "user", content: req.prompt });
     // OpenRouter: the `web` plugin searches the web (url_citation annotations); `usage.include` reports the real charge.
     const extra = provider === "openrouter" ? { usage: { include: true }, ...(req.webSearch ? { plugins: [{ id: "web" }] } : {}) } : {};
-    let res: OpenAI.Chat.ChatCompletion;
-    if (req.schema) {
-      const parsed = await client.chat.completions.parse({
-        model,
-        messages,
-        response_format: zodResponseFormat(req.schema, "result"),
-        ...extra,
-      } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming & { response_format: ReturnType<typeof zodResponseFormat> });
-      text = parsed.choices[0]?.message.content ?? "";
-      data = parsed.choices[0]?.message.parsed ?? req.schema.parse(extractJson(text));
-      res = parsed;
-    } else {
-      res = await client.chat.completions.create({ model, messages, ...extra } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
-      text = res.choices[0]?.message.content ?? "";
-    }
+    // `create` (not `parse`): the SDK's parse throws on an invalid answer before we could record its cost.
+    const res = await client.chat.completions.create({
+      model,
+      messages,
+      ...(req.schema ? { response_format: zodResponseFormat(req.schema, "result") } : {}),
+      ...extra,
+    } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
+    text = res.choices[0]?.message.content ?? "";
     for (const a of res.choices[0]?.message.annotations ?? []) {
       if (a.type === "url_citation") citations.push({ url: a.url_citation.url, title: a.url_citation.title || undefined });
     }
@@ -291,12 +278,22 @@ async function viaOpenAiCompatible<S extends z.ZodType | undefined>(
     userId: req.userId,
     meta: req.meta,
   });
-  return { text, data: (req.schema ? data : text) as Parsed<S>, provider, model, citations: dedupeCitations(citations), costUsd };
+  const data = req.schema ? req.schema.parse(extractJson(text)) : text;
+  return { text, data: data as Parsed<S>, provider, model, citations: dedupeCitations(citations), costUsd };
 }
 
 function dedupeCitations(list: { url: string; title?: string }[]) {
   const seen = new Set<string>();
   return list.filter((c) => (seen.has(c.url) ? false : (seen.add(c.url), true)));
+}
+
+/**
+ * Whether the next provider may be tried after `err`. Only HTTP / network failures of the SDK
+ * (5xx, 429, 4xx, timeouts) qualify: they are not billed. A billed answer that is refused or
+ * fails the schema is not retried elsewhere, that would pay for the same request twice.
+ */
+export function shouldFailOver(err: unknown): boolean {
+  return err instanceof Anthropic.APIError || err instanceof OpenAI.APIError;
 }
 
 /** Which providers are currently usable (for UI hints). */
@@ -340,6 +337,7 @@ export async function runLlm<S extends z.ZodType | undefined = undefined>(req: L
     } catch (err) {
       errors.push(`${provider}: ${err instanceof Error ? err.message : String(err)}`);
       console.error(`[ai] ${provider} failed for ${req.purpose}`, err);
+      if (!shouldFailOver(err)) break;
     }
   }
   if (errors.length) throw new Error(`All AI providers failed — ${errors.join(" | ")}`);
