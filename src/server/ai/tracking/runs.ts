@@ -44,7 +44,7 @@ export type StartRunResult = {
   runId: string;
   tasks: number;
   skipped: { engine: string; reason: string }[];
-  status: "queued" | "failed" | "completed";
+  status: "queued" | "running" | "failed" | "completed" | "partial";
   error: string | null;
 };
 
@@ -155,17 +155,41 @@ export async function startTrackingRun(input: {
       }
     }
   }
-  const status = tasks ? "queued" : "completed";
-  await db
-    .update(aiRuns)
-    .set({ totalTasks: tasks, status, ...(tasks ? {} : { finishedAt: new Date(), error: "All prompts were already answered (or are being answered) today." }) })
-    .where(eq(aiRuns.id, runId));
-  if (!tasks) await (await import("@/server/webhooks/emitters")).afterTrackingRunFinished(runId);
+  if (!tasks) {
+    await db
+      .update(aiRuns)
+      .set({ totalTasks: 0, status: "completed", finishedAt: new Date(), error: "All prompts were already answered (or are being answered) today." })
+      .where(eq(aiRuns.id, runId));
+    await (await import("@/server/webhooks/emitters")).afterTrackingRunFinished(runId);
+    return { runId, tasks, skipped: [...skipped].map(([engine, reason]) => ({ engine, reason })), status: "completed", error: null };
+  }
+  const status = await setRunTotal(runId, tasks);
   return { runId, tasks, skipped: [...skipped].map(([engine, reason]) => ({ engine, reason })), status, error: null };
 }
 
+/**
+ * Sets the task count once all jobs are enqueued. Workers may already have finished tasks (finishTask never
+ * finalizes while total_tasks is 0), so finalize here if they were all done; otherwise keep queued/running.
+ */
+export async function setRunTotal(runId: string, tasks: number): Promise<StartRunResult["status"]> {
+  const [row] = (await db.execute(sql`
+    UPDATE ai_runs SET
+      total_tasks = ${tasks},
+      status = CASE
+        WHEN done_tasks + failed_tasks >= ${tasks} THEN
+          CASE WHEN failed_tasks = 0 THEN 'completed' WHEN done_tasks = 0 THEN 'failed' ELSE 'partial' END
+        ELSE status
+      END,
+      finished_at = CASE WHEN done_tasks + failed_tasks >= ${tasks} THEN now() ELSE finished_at END
+    WHERE id = ${runId}
+    RETURNING status`)) as unknown as { status: string }[];
+  const status = row!.status as StartRunResult["status"];
+  if (status !== "queued" && status !== "running") await (await import("@/server/webhooks/emitters")).afterTrackingRunFinished(runId);
+  return status;
+}
+
 /** Records one finished task on the run and finalizes the run when all tasks are done. */
-async function finishTask(runId: string | null | undefined, ok: boolean, costUsd: number, error?: string | null) {
+export async function finishTask(runId: string | null | undefined, ok: boolean, costUsd: number, error?: string | null) {
   if (!runId) return;
   const [row] = (await db.execute(sql`
     UPDATE ai_runs SET
@@ -175,7 +199,7 @@ async function finishTask(runId: string | null | undefined, ok: boolean, costUsd
       started_at = COALESCE(started_at, now()),
       error = COALESCE(${error ?? null}, error),
       status = CASE
-        WHEN done_tasks + failed_tasks + 1 >= total_tasks THEN
+        WHEN total_tasks > 0 AND done_tasks + failed_tasks + 1 >= total_tasks THEN
           CASE
             WHEN failed_tasks + ${ok ? 0 : 1} = 0 THEN 'completed'
             WHEN done_tasks + ${ok ? 1 : 0} = 0 THEN 'failed'
@@ -183,7 +207,7 @@ async function finishTask(runId: string | null | undefined, ok: boolean, costUsd
           END
         ELSE 'running'
       END,
-      finished_at = CASE WHEN done_tasks + failed_tasks + 1 >= total_tasks THEN now() ELSE finished_at END
+      finished_at = CASE WHEN total_tasks > 0 AND done_tasks + failed_tasks + 1 >= total_tasks THEN now() ELSE finished_at END
     WHERE id = ${runId}
     RETURNING status`)) as unknown as { status: string }[];
   if (row && row.status !== "running") {
