@@ -94,6 +94,8 @@ export function csvToResponses(
   const hasQuestion = map.question !== undefined && body.some((r) => HDYHAU_PATTERN.test(get(r, "question")));
   const inputs: ResponseInput[] = [];
   let skipped = 0;
+  // Identical rows within one file (e.g. 200x "ChatGPT") are distinct responses: the n-th copy gets its own key.
+  const seen = new Map<string, number>();
   for (const r of body) {
     if (hasQuestion && !HDYHAU_PATTERN.test(get(r, "question"))) {
       skipped++;
@@ -110,6 +112,9 @@ export function csvToResponses(
     const value = valueToNumber(get(r, "value"));
     const tx = get(r, "transactionId");
     const ext = get(r, "externalId");
+    const hash = createHash("sha256").update(r.map((c) => c.trim()).join("\u001f")).digest("hex").slice(0, 32);
+    const n = seen.get(hash) ?? 0;
+    seen.set(hash, n + 1);
     inputs.push({
       channel: answer || other,
       rawAnswer: answer || other,
@@ -122,8 +127,8 @@ export function csvToResponses(
       name: get(r, "name") || null,
       externalId: ext || null,
       formName: get(r, "formName") || null,
-      // Re-uploading the same file updates instead of duplicating rows.
-      dedupeKey: ext ? null : `csv:${createHash("sha256").update(r.map((c) => c.trim()).join("\u001f")).digest("hex").slice(0, 32)}`,
+      // Re-uploading the same file updates instead of duplicating rows; the first copy keeps the legacy key.
+      dedupeKey: ext ? null : `csv:${hash}${n ? `:${n}` : ""}`,
     });
   }
   return { inputs, skipped, columns: map, header };
