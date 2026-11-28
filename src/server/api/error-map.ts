@@ -9,9 +9,7 @@ import { AiNotConfiguredError } from "@/server/ai/llm";
 import { BudgetExceededError } from "@/server/usage";
 import { GoogleNotConfiguredError, GoogleNotConnectedError, GoogleReconnectRequiredError } from "@/server/integrations/google/oauth";
 import { TrackingError } from "@/server/ai/tracking/runs";
-import { UnsafeUrlError as TrackingUnsafeUrlError } from "@/server/ai/tracking/safe-fetch";
-import { UnsafeUrlError as KnowledgeUnsafeUrlError } from "@/server/ai/knowledge/safe-fetch";
-import { UnsafeUrlError as OptimizeUnsafeUrlError } from "@/server/optimize/net";
+import { UnsafeUrlError } from "@/server/optimize/net";
 import { ActionError } from "@/server/auth/guards";
 import { InspectionError } from "@/server/analytics/search-console/inspection";
 import { ApiError, type ApiErrorCode } from "./errors";
@@ -85,7 +83,7 @@ export function toApiError(err: unknown): ApiError | null {
     return new ApiError("not_connected", `${err.message} Connect it in the project's Integrations page.`);
   }
   if (err instanceof TrackingError) return new ApiError("validation_error", err.message);
-  if (err instanceof TrackingUnsafeUrlError || err instanceof KnowledgeUnsafeUrlError || err instanceof OptimizeUnsafeUrlError) {
+  if (err instanceof UnsafeUrlError) {
     return new ApiError("validation_error", err.message || "This URL is not allowed (private or unsafe address).");
   }
   if (err instanceof InspectionError) return new ApiError(INSPECTION_CODES[err.code] ?? "upstream_error", err.message, { module: "search_console", code: err.code });

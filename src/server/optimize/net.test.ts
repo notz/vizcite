@@ -7,7 +7,7 @@ vi.mock("@/server/settings", () => ({
   getSetting: async () => ({ privateNetworkAllowlist: ["localhost", "127.0.0.1"] }),
 }));
 
-import { headersForHop, parsePublicUrl, safeFetch, UnsafeUrlError } from "./net";
+import { headersForHop, isBlockedIp, isLocalHostname, parsePublicUrl, safeFetch, UnsafeUrlError } from "./net";
 
 type Seen = { path: string; method: string; headers: http.IncomingHttpHeaders; body: string };
 let a: http.Server;
@@ -120,5 +120,67 @@ describe("parsePublicUrl", () => {
   it("headersForHop keeps only safe headers across origins", () => {
     expect(headersForHop({ Authorization: "x", Accept: "a", "User-Agent": "u", Cookie: "c" }, false)).toEqual({ Accept: "a", "User-Agent": "u" });
     expect(headersForHop({ Authorization: "x" }, true)).toEqual({ Authorization: "x" });
+  });
+});
+
+describe("isBlockedIp (shared by every outbound fetch)", () => {
+  it.each([
+    // [address, blocked]
+    ["127.0.0.1", true],
+    ["0.0.0.0", true],
+    ["169.254.169.254", true], // cloud metadata
+    ["10.1.2.3", true],
+    ["172.16.0.1", true],
+    ["172.31.255.255", true],
+    ["172.32.0.1", false],
+    ["192.168.1.1", true],
+    ["100.64.0.1", true], // CGNAT
+    ["100.127.255.255", true],
+    ["100.128.0.1", false],
+    ["198.18.0.1", true],
+    ["192.88.99.1", true],
+    ["224.0.0.1", true],
+    ["255.255.255.255", true],
+    ["8.8.8.8", false],
+    ["93.184.216.34", false],
+    ["::", true],
+    ["::1", true],
+    ["[::1]", true],
+    ["fe80::1", true],
+    ["fe80::1%eth0", true],
+    ["fec0::1", true],
+    ["fd00::1", true],
+    ["ff02::1", true],
+    ["2001:db8::1", true],
+    ["100::1", true],
+    ["::ffff:127.0.0.1", true], // IPv4-mapped, dotted and hex form
+    ["::ffff:7f00:1", true],
+    ["::ffff:169.254.169.254", true],
+    ["::ffff:8.8.8.8", false],
+    ["::127.0.0.1", true], // IPv4-compatible
+    ["::ffff:0:10.0.0.1", true], // IPv4-translated
+    ["64:ff9b::a00:1", true], // NAT64: blocked entirely, even with a public embedded IPv4
+    ["64:ff9b::808:808", true],
+    ["64:ff9b:1::1", true],
+    ["2002:c0a8:101::1", true], // 6to4 embedding 192.168.1.1
+    ["2002:808:808::1", false], // 6to4 embedding 8.8.8.8
+    ["2606:4700:4700::1111", false],
+    ["2a00:1450:4001::1", false],
+    ["not-an-ip", true], // fails closed
+    ["12:34:zz::1", true],
+  ])("%s -> blocked=%s", (ip, blocked) => {
+    expect(isBlockedIp(ip)).toBe(blocked);
+  });
+
+  it("isLocalHostname covers localhost, .localhost, .local and .internal (also with a trailing dot)", () => {
+    for (const h of ["localhost", "LOCALHOST.", "a.localhost", "printer.local", "db.internal"]) expect(isLocalHostname(h), h).toBe(true);
+    for (const h of ["example.com", "localhost.example.com"]) expect(isLocalHostname(h), h).toBe(false);
+  });
+
+  it("parsePublicUrl applies the caller's port policy", () => {
+    const only443 = { allows: (p: number) => p === 443, hint: "443 only" };
+    expect(parsePublicUrl("https://example.com:443/", only443).hostname).toBe("example.com");
+    expect(() => parsePublicUrl("http://example.com:8080/", only443)).toThrow(/443 only/);
+    expect(() => parsePublicUrl("http://localhost./")).toThrow(UnsafeUrlError);
   });
 });

@@ -1,7 +1,7 @@
 import "server-only";
-import dns from "node:dns";
-import { Agent, fetch as undiciFetch, type Dispatcher } from "undici";
-import { assertSafeUrl, isBlockedIp, UnsafeUrlError } from "@/server/ai/knowledge/safe-fetch";
+import { fetch as undiciFetch } from "undici";
+import { assertSafeUrl, UnsafeUrlError } from "@/server/ai/knowledge/safe-fetch";
+import { getSafeAgent } from "@/server/optimize/net";
 
 /** Error thrown by integration HTTP calls; carries the upstream status for error mapping. */
 export class IntegrationHttpError extends Error {
@@ -12,37 +12,6 @@ export class IntegrationHttpError extends Error {
   ) {
     super(message);
   }
-}
-
-type LookupCb = (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void;
-
-function safeLookup(hostname: string, options: dns.LookupOptions, callback: LookupCb) {
-  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, "", 0);
-    const list = addresses as dns.LookupAddress[];
-    const bad = list.find((a) => isBlockedIp(a.address));
-    if (!list.length || bad) {
-      return callback(
-        Object.assign(new UnsafeUrlError(`${hostname} resolves to a private or reserved address.`), { code: "EBLOCKED" }),
-        "",
-        0,
-      );
-    }
-    if (options.all) return callback(null, list);
-    return callback(null, list[0]!.address, list[0]!.family);
-  });
-}
-
-let safeAgent: Dispatcher | null = null;
-function getSafeAgent(): Dispatcher {
-  if (!safeAgent) {
-    safeAgent = new Agent({
-      connect: { lookup: safeLookup as never, timeout: 10_000 },
-      headersTimeout: 30_000,
-      bodyTimeout: 60_000,
-    });
-  }
-  return safeAgent;
 }
 
 export type HttpOptions = {
