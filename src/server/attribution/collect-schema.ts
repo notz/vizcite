@@ -8,6 +8,9 @@ const emailFields = {
   emailMask: optStr(80),
 };
 
+/** Largest order value a browser may report; the public snippet key is not a secret. */
+export const SNIPPET_MAX_VALUE = 1e6;
+
 export const collectSchema = z.object({
   k: z.string().max(80),
   v: z.string().regex(/^[A-Za-z0-9_-]{6,80}$/),
@@ -31,7 +34,7 @@ export const collectSchema = z.object({
   c: z
     .object({
       transactionId: optStr(120),
-      value: z.number().finite().min(0).max(1e10).optional().nullable(),
+      value: z.number().finite().min(0).max(SNIPPET_MAX_VALUE).optional().nullable(),
       currency: z.string().regex(/^[A-Za-z]{3}$/).optional().nullable(),
       items: z
         .array(z.record(z.string().max(40), z.union([z.string().max(200), z.number(), z.boolean(), z.null()])))

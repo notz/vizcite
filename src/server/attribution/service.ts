@@ -5,7 +5,7 @@ import { db } from "@/server/db/client";
 import { attributionConversions, attributionResponses, attributionWorkflows } from "@/server/db/schema";
 import { AI_DETAILS, CHANNELS, channelLabel } from "./channels";
 import { hashEmail, isEmail } from "./email";
-import { ingestResponse, type ResponseRow } from "./ingest";
+import { countedConversion, ingestResponse, type ResponseRow } from "./ingest";
 import { defaultWebhookSchema } from "./payloads";
 import { getAttributionSettings } from "./settings";
 import { CHANNEL_IDS, type ChannelId } from "./types";
@@ -378,7 +378,7 @@ export async function getAttributionSummary(projectId: string, range: { from: Da
         value: sql<number>`coalesce(sum(${attributionConversions.value}) filter (where ${attributionConversions.currency} = ${currency} and ${attributionConversions.kind} <> 'renewal'), 0)::float8`,
       })
       .from(attributionConversions)
-      .where(and(eq(attributionConversions.projectId, projectId), gte(attributionConversions.occurredAt, from), lte(attributionConversions.occurredAt, to))),
+      .where(and(eq(attributionConversions.projectId, projectId), gte(attributionConversions.occurredAt, from), lte(attributionConversions.occurredAt, to), countedConversion)),
   ]);
 
   // Fill every day of the range (chart needs continuous x-axis).
