@@ -145,10 +145,10 @@ export async function openaiAnswer(req: AnswerRequest, apiKey: string, model: st
     }
   }
   const text = res.output_text ?? "";
-  emptyGuard(text, "OpenAI");
   const usage = res.usage;
   const costUsd = estimate("openai", usage?.input_tokens ?? 0, usage?.output_tokens ?? 0, searches);
   await track(req, "openai", res.model, costUsd, (usage?.input_tokens ?? 0) + (usage?.output_tokens ?? 0));
+  emptyGuard(text, "OpenAI");
   return {
     text,
     citations: cites.list,
@@ -196,7 +196,16 @@ async function anthropicAnswer(req: AnswerRequest, apiKey: string, model: string
     finalModel = message.model;
     inputTokens += message.usage.input_tokens;
     outputTokens += message.usage.output_tokens;
-    searches += message.usage.server_tool_use?.web_search_requests ?? 0;
+    const roundSearches = message.usage.server_tool_use?.web_search_requests ?? 0;
+    searches += roundSearches;
+    // Each billed round is recorded on its own, so a later failure cannot lose earlier spend.
+    await track(
+      req,
+      "anthropic",
+      message.model,
+      estimate("anthropic", message.usage.input_tokens, message.usage.output_tokens, roundSearches),
+      message.usage.input_tokens + message.usage.output_tokens,
+    );
     if (message.stop_reason === "refusal") throw new Error("Claude declined to answer this prompt (refusal).");
     for (const block of message.content) {
       if (block.type === "text") {
@@ -218,7 +227,6 @@ async function anthropicAnswer(req: AnswerRequest, apiKey: string, model: string
   const text = textParts.join("").trim();
   emptyGuard(text, "Claude");
   const costUsd = estimate("anthropic", inputTokens, outputTokens, searches);
-  await track(req, "anthropic", finalModel, costUsd, inputTokens + outputTokens);
   return {
     text,
     citations: cites.list,
@@ -258,11 +266,11 @@ async function perplexityAnswer(req: AnswerRequest, apiKey: string, model: strin
       cites.add(sr.url, sr.title);
     }
     for (const u of arr(json.citations)) cites.add(u, null);
-    emptyGuard(text, "Perplexity");
     const usage = obj(json.usage);
     const reported = num(obj(usage.cost).total_cost);
     const costUsd = reported ?? estimate("perplexity", num(usage.prompt_tokens) ?? 0, num(usage.completion_tokens) ?? 0, 1);
     await track(req, "perplexity", model, costUsd, (num(usage.total_tokens) ?? 0) as number);
+    emptyGuard(text, "Perplexity");
     return { text, citations: cites.list, fanouts: [], shopping: [], ads: [], model: str(json.model) ?? model, provider: "api", costUsd, raw: trimRaw({ endpoint: "perplexity/sonar", usage, relatedQuestions: uniqueStrings(arr(json.related_questions), 12) }) };
   }
   // Agent API (successor of Sonar). `model` = preset name (fast/low/medium/high) or a provider model id.
@@ -285,11 +293,11 @@ async function perplexityAnswer(req: AnswerRequest, apiKey: string, model: strin
     } else throw err;
   }
   const text = stripCitationMarkers(parseResponsesOutput(json, cites, fanouts));
-  emptyGuard(text, "Perplexity");
   const usage = obj(json.usage);
   const searches = num(obj(obj(usage.tool_calls_details).search_web).invocation) ?? 1;
   const costUsd = estimate("perplexity", num(usage.input_tokens) ?? 0, num(usage.output_tokens) ?? 0, searches);
   await track(req, "perplexity", str(json.model) ?? model, costUsd, (num(usage.total_tokens) ?? 0) as number);
+  emptyGuard(text, "Perplexity");
   return {
     text,
     citations: cites.list,
@@ -369,7 +377,6 @@ export async function geminiAnswer(req: AnswerRequest, apiKey: string, modelOver
     .map((p) => str(obj(p).text) ?? "")
     .join("")
     .trim();
-  emptyGuard(text, "Gemini");
   const gm = obj(cand.groundingMetadata);
   const chunks = arr(gm.groundingChunks)
     .map((c) => obj(obj(c).web))
@@ -388,6 +395,7 @@ export async function geminiAnswer(req: AnswerRequest, apiKey: string, modelOver
   const costUsd = estimate("gemini", inTok, outTok, Math.max(1, queries.length));
   const finalModel = str(json.modelVersion) ?? model;
   await track(req, "gemini", finalModel, costUsd, inTok + outTok);
+  emptyGuard(text, "Gemini");
   return {
     text,
     citations: cites.list,
@@ -420,12 +428,12 @@ async function grokAnswer(req: AnswerRequest, apiKey: string, model: string): Pr
   const fanouts: string[] = [];
   const text = parseResponsesOutput(json, cites, fanouts);
   for (const u of arr(json.citations)) cites.add(typeof u === "string" ? u : obj(u).url, null);
-  emptyGuard(text, "Grok");
   const usage = obj(json.usage);
   const searches = num(obj(usage.server_side_tool_usage_details).web_search_calls) ?? num(usage.num_server_side_tools_used) ?? 1;
   const costUsd = estimate("xai", num(usage.input_tokens) ?? 0, num(usage.output_tokens) ?? 0, searches);
   const finalModel = str(json.model) ?? model;
   await track(req, "xai", finalModel, costUsd, (num(usage.input_tokens) ?? 0) + (num(usage.output_tokens) ?? 0));
+  emptyGuard(text, "Grok");
   return {
     text,
     citations: cites.list,
@@ -479,11 +487,11 @@ async function mistralAnswer(req: AnswerRequest, apiKey: string, model: string):
     }
   }
   const text = parts.join("").trim();
-  emptyGuard(text, "Mistral");
   const usage = obj(json.usage);
   const searches = num(obj(usage.connectors).web_search) ?? (fanouts.length || 1);
   const costUsd = estimate("mistral", num(usage.prompt_tokens) ?? 0, num(usage.completion_tokens) ?? 0, searches);
   await track(req, "mistral", model, costUsd, (num(usage.total_tokens) ?? 0) as number);
+  emptyGuard(text, "Mistral");
   return {
     text,
     citations: cites.list,
@@ -535,7 +543,6 @@ async function chatCompatAnswer(req: AnswerRequest, o: ChatCompatOptions): Promi
   const parsed = parseChatCompletion(json, cites);
   if (o.webSearch && o.linkCitations) collectAnswerLinks(parsed.text, cites);
   const text = stripCitationMarkers(parsed.text).trim();
-  emptyGuard(text, o.label);
   const usage = obj(json.usage);
   const searches = o.webSearch ? chatSearchCount(usage, 1) : 0;
   const inTok = num(usage.prompt_tokens) ?? 0;
@@ -544,6 +551,7 @@ async function chatCompatAnswer(req: AnswerRequest, o: ChatCompatOptions): Promi
   const costUsd = num(usage.cost) ?? estimate(o.price, inTok, outTok, searches);
   const finalModel = str(json.model) ?? o.model;
   await track(req, o.usageProvider, finalModel, costUsd, inTok + outTok);
+  emptyGuard(text, o.label);
   return {
     text,
     // No web search → the answer comes from model knowledge; never treat anything as a citation.
@@ -576,7 +584,6 @@ async function responsesAnswer(req: AnswerRequest, o: ResponsesOptions): Promise
   const cites = new CitationCollector();
   const fanouts: string[] = [];
   const text = stripRefMarkers(stripCitationMarkers(parseResponsesOutput(json, cites, fanouts))).trim();
-  emptyGuard(text, o.label);
   const usage = obj(json.usage);
   const searches = countResponsesSearches(json) || (num(obj(obj(usage.x_tools).web_search).count) ?? 0);
   const inTok = num(usage.input_tokens) ?? 0;
@@ -584,6 +591,7 @@ async function responsesAnswer(req: AnswerRequest, o: ResponsesOptions): Promise
   const costUsd = estimate(o.price, inTok, outTok, searches);
   const finalModel = str(json.model) ?? o.body.model;
   await track(req, o.usageProvider, finalModel, costUsd, inTok + outTok);
+  emptyGuard(text, o.label);
   return {
     text,
     citations: cites.list,
@@ -699,9 +707,9 @@ async function qwenAnswer(req: AnswerRequest, apiKey: string, baseUrl: string, m
   const cites = new CitationCollector();
   const parsed = parseDashscopeGeneration(json, cites);
   const text = stripRefMarkers(parsed.text).trim();
-  emptyGuard(text, "Qwen");
   const costUsd = estimate("qwen", parsed.inputTokens, parsed.outputTokens, parsed.searches);
   await track(req, "qwen", model, costUsd, parsed.inputTokens + parsed.outputTokens);
+  emptyGuard(text, "Qwen");
   return {
     text,
     citations: cites.list,

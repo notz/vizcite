@@ -5,6 +5,7 @@ import { answerViaApi } from "./api";
 import { answerViaAgent } from "./agent";
 import { answerViaSimulation } from "./simulated";
 import { getEngineAvailabilityFor, getEngineModelOverride } from "./availability";
+import { assertBudget } from "@/server/usage";
 import type { AnswerRequest, AnswerResult } from "./types";
 import { EngineUnavailableError } from "./types";
 
@@ -39,6 +40,8 @@ export async function answerPrompt(req: AnswerRequest): Promise<AnswerResult> {
     case "dataforseo":
       return answerViaDataForSeo(request, model);
     case "api":
+      // Direct API calls are paid; callers other than the tracking runner (brand lookup, prompt explorer) never checked the cap.
+      await assertBudget(0);
       return answerViaApi(request, model);
     case "agent":
       return answerViaAgent(request);
