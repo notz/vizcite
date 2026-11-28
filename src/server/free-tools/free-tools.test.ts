@@ -42,7 +42,7 @@ import { freeToolCache, freeToolCounters } from "@/server/db/schema";
 import { ipIdentity, normalizeDomain } from "./domain";
 import { breadcrumbParts } from "@/features/free-tools/lib/serp";
 import { handleFreeToolRequest, MAX_TOOL_BODY_BYTES } from "./public";
-import { reserveToolBudget, visitorHash, getFreeToolsUsageToday } from "./budget";
+import { claimResultMail, reserveToolBudget, visitorHash, getFreeToolsUsageToday } from "./budget";
 import { writeCached } from "./cache";
 import { runToolInApp } from "./app";
 import { recordUsage } from "@/server/usage";
@@ -473,6 +473,20 @@ describe("budget ledger", () => {
     expect(usage.tools).toHaveLength(8);
     expect(usage.tools.find((t) => t.tool === "competitor-analysis")).toMatchObject({ calls: 10, callsLimit: 2500, paid: true });
     expect(usage.tools.find((t) => t.tool === "serp-simulator")).toMatchObject({ paid: false, callsLimit: null });
+  });
+});
+
+describe("result mail recipient limit", () => {
+  it("gives each address one mail a day, whatever the case, and stores only a hash", async () => {
+    const day = `${DAY}-mail`;
+    const mail = `Victim-${RUN}@example.com`;
+    const results = await Promise.all(Array.from({ length: 5 }, () => claimResultMail(mail, day)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await claimResultMail(mail.toLowerCase(), day)).toBe(false);
+    expect(await claimResultMail(`other-${RUN}@example.com`, day)).toBe(true);
+    expect(await claimResultMail(mail, `${day}-next`)).toBe(true);
+    const rows = await db.select({ key: freeToolCounters.key }).from(freeToolCounters).where(eq(freeToolCounters.day, day));
+    expect(rows.every((r) => r.key.startsWith("mail:") && !r.key.includes("example.com"))).toBe(true);
   });
 });
 
