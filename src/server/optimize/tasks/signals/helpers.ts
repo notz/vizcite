@@ -5,8 +5,6 @@ import { getEngine } from "@/lib/engines";
 
 export const engineName = (id: string) => getEngine(id)?.shortName ?? id;
 
-export const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 : 0);
-
 export function fmtPct(n: number): string {
   return `${Math.round(n)}%`;
 }

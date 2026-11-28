@@ -7,6 +7,8 @@ import type { BrandRow, DataBundle, Kpis, PromptRow, StatementRow, TaskRow, Tren
 import { daysBetween, resolveReportPeriod, type ResolvedPeriod } from "@/features/reports/lib/period";
 import type { DateRangeValue } from "@/features/reports/lib/types";
 import { getBrandKit } from "./brand";
+import { getDailySeries, getTrackerKpis } from "@/server/ai/metrics";
+import type { TrackerKpis } from "@/features/ai-tracking/types";
 import { loadReportBlocks } from "./data-blocks";
 
 /*
@@ -16,7 +18,9 @@ import { loadReportBlocks } from "./data-blocks";
  *   Mention rate   = answers naming the brand ÷ all answers
  *   Citation rate  = answers citing an own domain ÷ all answers
  *   Avg. position  = mean rank of the brand among brands named (where named)
- *   Share of voice = own mention rows ÷ all brand mention rows
+ *   Share of voice = answers naming the brand ÷ mention rows of the own + competitor brands
+ * The headline KPIs, daily trend and brand rows use the tracker's definitions and default filters
+ * (active prompts, tracked brand set, tracked position, simulated answers included).
  * Other modules' tables (tasks, audits, Search Console, AI traffic) are read defensively.
  */
 
@@ -64,6 +68,8 @@ const CONTENT_TYPE_LABELS: Record<string, string> = {
   other: "Other",
 };
 
+const MAX_LISTED_PROMPTS = 400;
+
 const FUNNEL_LABELS: Record<string, string> = { tofu: "Awareness (TOFU)", mofu: "Consideration (MOFU)", bofu: "Decision (BOFU)" };
 
 export function geoScore(k: { visibility: number | null; citationRate: number | null; sentiment: number | null; avgPosition: number | null }): number | null {
@@ -76,68 +82,51 @@ export function geoScore(k: { visibility: number | null; citationRate: number | 
   return Math.round(parts.reduce((s, [v, w]) => s + v * w, 0) / wsum);
 }
 
-async function answerKpis(projectId: string, from: string, to: string) {
-  const [row] = await q(sql`
-    SELECT count(*) AS answers,
-      count(*) FILTER (WHERE brand_mentioned OR brand_cited) AS visible,
-      count(*) FILTER (WHERE brand_mentioned) AS mentioned,
-      count(*) FILTER (WHERE brand_cited) AS cited,
-      count(*) FILTER (WHERE brand_mentioned AND brand_cited) AS both_mc,
-      avg(brand_position) FILTER (WHERE brand_mentioned AND brand_position IS NOT NULL) AS pos,
-      avg(sentiment) FILTER (WHERE brand_mentioned AND sentiment IS NOT NULL) AS sent
-    FROM ai_answers
-    WHERE project_id = ${projectId} AND status = 'ok' AND answer_date BETWEEN ${from} AND ${to}`);
-  const [sov] = await q(sql`
-    SELECT count(*) FILTER (WHERE is_own) AS own, count(*) AS total
-    FROM ai_mentions WHERE project_id = ${projectId} AND answer_date BETWEEN ${from} AND ${to}`);
-  const answers = n(row?.answers);
-  const k = {
-    answers,
-    visible: n(row?.visible),
-    mentioned: n(row?.mentioned),
-    cited: n(row?.cited),
-    both: n(row?.both_mc),
-    visibility: pct(n(row?.visible), answers),
-    mentionRate: pct(n(row?.mentioned), answers),
-    citationRate: pct(n(row?.cited), answers),
-    avgPosition: r1(nn(row?.pos)),
-    sentiment: r1(nn(row?.sent)),
-    shareOfVoice: pct(n(sov?.own), n(sov?.total)),
-  };
-  return k;
+/** Headline KPIs + daily trend from the tracker's own queries, so reports match the Tracker page. */
+async function trackerKpis(projectId: string, p: ResolvedPeriod) {
+  const range = { from: p.from, to: p.to, days: daysBetween(p.from, p.to).length };
+  const prev = { from: p.prevFrom, to: p.prevTo, days: range.days };
+  const [{ current, previous }, series] = await Promise.all([
+    getTrackerKpis({ projectId }, { ...range, prev, preset: "custom" }),
+    getDailySeries({ projectId }, range),
+  ]);
+  return { cur: current, prev: previous, series, both: series.reduce((sum, d) => sum + d.both, 0) };
 }
 
-function toKpis(k: Awaited<ReturnType<typeof answerKpis>>): Kpis {
+function toKpis(k: TrackerKpis): Kpis {
   return {
     visibility: k.visibility,
     mentionRate: k.mentionRate,
     citationRate: k.citationRate,
-    avgPosition: k.avgPosition,
+    avgPosition: k.position,
     sentiment: k.sentiment,
     shareOfVoice: k.shareOfVoice,
-    geoScore: geoScore(k),
+    geoScore: geoScore({ ...k, avgPosition: k.position }),
   };
 }
+
+/** Restricts a query to active prompts, like the tracker (archived prompts drop out of every KPI). */
+const activePrompt = (projectId: string, col: SQL = sql`prompt_id`) =>
+  sql`${col} IN (SELECT id FROM prompts WHERE project_id = ${projectId} AND status = 'active')`;
 
 /** Competitor visible answers (named OR cited via a competitor-owned source). */
 async function competitorVisibility(projectId: string, from: string, to: string) {
   const rows = await q(sql`
     SELECT competitor_id, count(DISTINCT answer_id) AS visible FROM (
       SELECT competitor_id, answer_id FROM ai_mentions
-        WHERE project_id = ${projectId} AND answer_date BETWEEN ${from} AND ${to} AND competitor_id IS NOT NULL
+        WHERE project_id = ${projectId} AND answer_date BETWEEN ${from} AND ${to} AND competitor_id IS NOT NULL AND ${activePrompt(projectId)}
       UNION ALL
       SELECT s.competitor_id, c.answer_id FROM ai_citations c JOIN ai_sources s ON s.id = c.source_id
-        WHERE c.project_id = ${projectId} AND c.answer_date BETWEEN ${from} AND ${to} AND s.competitor_id IS NOT NULL
+        WHERE c.project_id = ${projectId} AND c.answer_date BETWEEN ${from} AND ${to} AND s.competitor_id IS NOT NULL AND ${activePrompt(projectId, sql`c.prompt_id`)}
     ) x GROUP BY competitor_id`);
   return new Map(rows.map((r) => [String(r.competitor_id), n(r.visible)]));
 }
 
 async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, ownDomain: string): Promise<DataBundle["ai"]> {
-  const [cur, prev] = await Promise.all([answerKpis(projectId, p.from, p.to), answerKpis(projectId, p.prevFrom, p.prevTo)]);
+  const { cur, prev, series, both } = await trackerKpis(projectId, p);
   const answers = cur.answers;
 
   const [
-    trendRows,
     competitorRows,
     mentionStats,
     visCur,
@@ -154,20 +143,11 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
     criticismRows,
     fanoutRows,
   ] = await Promise.all([
-    q(sql`
-      SELECT to_char(answer_date, 'YYYY-MM-DD') AS d, count(*) AS answers,
-        count(*) FILTER (WHERE brand_mentioned OR brand_cited) AS visible,
-        count(*) FILTER (WHERE brand_mentioned) AS mentioned,
-        count(*) FILTER (WHERE brand_cited) AS cited,
-        avg(brand_position) FILTER (WHERE brand_mentioned AND brand_position IS NOT NULL) AS pos,
-        avg(sentiment) FILTER (WHERE brand_mentioned AND sentiment IS NOT NULL) AS sent
-      FROM ai_answers WHERE project_id = ${projectId} AND status = 'ok' AND answer_date BETWEEN ${p.from} AND ${p.to}
-      GROUP BY answer_date ORDER BY answer_date`),
     q(sql`SELECT id, name, domain, color FROM competitors WHERE project_id = ${projectId} AND tracked = true ORDER BY name`),
     q(sql`
       SELECT competitor_id, count(DISTINCT answer_id) AS mention_answers, count(*) AS mention_rows,
         avg(position) AS pos, avg(sentiment) FILTER (WHERE sentiment IS NOT NULL) AS sent
-      FROM ai_mentions WHERE project_id = ${projectId} AND answer_date BETWEEN ${p.from} AND ${p.to} AND competitor_id IS NOT NULL
+      FROM ai_mentions WHERE project_id = ${projectId} AND answer_date BETWEEN ${p.from} AND ${p.to} AND competitor_id IS NOT NULL AND ${activePrompt(projectId)}
       GROUP BY competitor_id`),
     competitorVisibility(projectId, p.from, p.to),
     competitorVisibility(projectId, p.prevFrom, p.prevTo),
@@ -176,7 +156,7 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
         count(*) FILTER (WHERE brand_mentioned OR brand_cited) AS visible,
         count(*) FILTER (WHERE brand_mentioned) AS mentioned,
         count(*) FILTER (WHERE brand_cited) AS cited
-      FROM ai_answers WHERE project_id = ${projectId} AND status = 'ok' AND answer_date BETWEEN ${p.from} AND ${p.to}
+      FROM ai_answers WHERE project_id = ${projectId} AND status = 'ok' AND answer_date BETWEEN ${p.from} AND ${p.to} AND ${activePrompt(projectId)}
       GROUP BY engine ORDER BY count(*) DESC`),
     q(sql`
       SELECT s.domain, max(s.title) AS title, count(*) AS citations, count(DISTINCT c.prompt_id) AS prompts,
@@ -208,7 +188,7 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
       FROM prompts pr
       LEFT JOIN ai_answers a ON a.prompt_id = pr.id AND a.status = 'ok' AND a.answer_date BETWEEN ${p.from} AND ${p.to}
       WHERE pr.project_id = ${projectId} AND pr.status = 'active'
-      GROUP BY pr.id ORDER BY pr.created_at LIMIT 400`),
+      GROUP BY pr.id ORDER BY pr.created_at`),
     q(sql`
       SELECT prompt_id, count(*) AS answers, count(*) FILTER (WHERE brand_mentioned OR brand_cited) AS visible
       FROM ai_answers WHERE project_id = ${projectId} AND status = 'ok' AND answer_date BETWEEN ${p.prevFrom} AND ${p.prevTo}
@@ -232,25 +212,20 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
   ]);
 
   /* trend (every day of the period, null where no answers) */
-  const byDay = new Map(trendRows.map((r) => [String(r.d).slice(0, 10), r]));
-  const days = daysBetween(p.from, p.to);
-  const trend: TrendPoint[] = days.map((d) => {
-    const r = byDay.get(d);
-    const a = n(r?.answers);
-    return {
-      date: d,
-      answers: a,
-      visibility: r ? pct(n(r.visible), a) : null,
-      mentionRate: r ? pct(n(r.mentioned), a) : null,
-      citationRate: r ? pct(n(r.cited), a) : null,
-      sentiment: r ? r1(nn(r.sent)) : null,
-      position: r ? r1(nn(r.pos)) : null,
-    };
-  });
+  const trend: TrendPoint[] = series.map((d) => ({
+    date: d.date,
+    answers: d.answers,
+    visibility: d.visibility,
+    mentionRate: d.mentionRate,
+    citationRate: d.citationRate,
+    sentiment: d.sentiment,
+    position: d.position,
+  }));
 
   /* brands (own + competitors) */
   const totalMentionRows = await q(sql`
-    SELECT count(*) AS total FROM ai_mentions WHERE project_id = ${projectId} AND answer_date BETWEEN ${p.from} AND ${p.to}`);
+    SELECT count(*) AS total FROM ai_mentions
+    WHERE project_id = ${projectId} AND answer_date BETWEEN ${p.from} AND ${p.to} AND (is_own OR competitor_id IS NOT NULL) AND ${activePrompt(projectId)}`);
   const allMentions = n(totalMentionRows[0]?.total);
   const mStats = new Map(mentionStats.map((r) => [String(r.competitor_id), r]));
   const prevAnswers = prev.answers;
@@ -267,7 +242,7 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
       visibility: cur.visibility,
       prevVisibility: prev.visibility,
       mentionRate: cur.mentionRate,
-      avgPosition: cur.avgPosition,
+      avgPosition: cur.position,
       sentiment: cur.sentiment,
       shareOfVoice: cur.shareOfVoice,
     },
@@ -353,7 +328,7 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
 
   /* prompts */
   const prevByPrompt = new Map(promptPrevRows.map((r) => [String(r.prompt_id), r]));
-  const prompts: PromptRow[] = promptRows.map((r) => {
+  const allPrompts: PromptRow[] = promptRows.map((r) => {
     const a = n(r.answers);
     const m = n(r.mentioned);
     const c = n(r.cited);
@@ -372,8 +347,10 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
       category,
     };
   });
-  const withData = prompts.filter((pr) => pr.category !== "no_data");
+  const withData = allPrompts.filter((pr) => pr.category !== "no_data");
   const visiblePrompts = withData.filter((pr) => pr.category !== "none").length;
+  // Counts, funnel and topics cover every active prompt; only the listed prompts are capped (most answers first).
+  const prompts = [...allPrompts].sort((a, b) => b.answers - a.answers).slice(0, MAX_LISTED_PROMPTS);
 
   const funnelAgg = new Map<string, { prompts: number; answers: number; visible: number }>();
   const topicAgg = new Map<string, { prompts: number; answers: number; visible: number }>();
@@ -454,9 +431,9 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
     ownPages,
     prompts: prompts.map((pr) => ({ ...pr, text: pr.text.length > 240 ? `${pr.text.slice(0, 239)}…` : pr.text })),
     coverage: {
-      mentionedCited: cur.both,
-      mentionedOnly: cur.mentioned - cur.both,
-      citedOnly: cur.cited - cur.both,
+      mentionedCited: both,
+      mentionedOnly: cur.mentioned - both,
+      citedOnly: cur.cited - both,
       notVisible: answers - cur.visible,
     },
     funnel,
