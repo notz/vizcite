@@ -98,7 +98,7 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
   const esc = (v: string | number | null | undefined) => {
     if (v == null) return "";
     let s = String(v);
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    if (!(typeof v === "number" && Number.isFinite(v)) && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return rows.map((r) => r.map(esc).join(",")).join("\r\n");

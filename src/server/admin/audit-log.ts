@@ -147,7 +147,7 @@ export async function* iterateAuditLogs(raw: AuditFilters, batch = 1000, max = 1
 /** CSV cell escaping incl. spreadsheet formula-injection protection. */
 export function csvCell(value: unknown): string {
   let s = value == null ? "" : typeof value === "string" ? value : value instanceof Date ? value.toISOString() : JSON.stringify(value);
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (!(typeof value === "number" && Number.isFinite(value)) && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   if (/[",\n\r]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;
   return s;
 }
