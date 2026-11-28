@@ -48,6 +48,14 @@ export const MCP_TOOL_GROUPS: { id: string; label: string; tools: McpTool[] }[] 
 export const MCP_TOOLS: McpTool[] = MCP_TOOL_GROUPS.flatMap((g) => g.tools);
 
 /**
+ * Tools the in-app chat must never offer or run, in-process and over its short-lived session key
+ * (local agent): the model reads untrusted page / audit text, so tools that send data out
+ * (schedule, share) or destroy / overwrite shared records need a human click in the UI instead.
+ */
+const CHAT_BLOCKED_TOOLS = new Set(["schedule_report", "share_report", "save_report_template"]);
+export const isChatBlockedTool = (name: string): boolean => name.startsWith("delete_") || CHAT_BLOCKED_TOOLS.has(name);
+
+/**
  * Tools that can incur cost — DataForSEO calls, AI generation (LLM API fallback) or AI tracking
  * runs. They additionally require the credential's "spend" scope (on top of `scope` and the role
  * permission). Kept as one explicit, auditable list; a unit test checks every name exists.

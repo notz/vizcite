@@ -4,7 +4,7 @@ import { env } from "@/server/env";
 import { zodIssues } from "@/server/api/errors";
 import { toApiError } from "@/server/api/error-map";
 import { isProjectScopedPermission } from "@/server/auth/permissions";
-import { MCP_TOOLS, MCP_TOOL_GROUPS, getTool } from "./tools";
+import { MCP_TOOLS, MCP_TOOL_GROUPS, getTool, isChatBlockedTool } from "./tools";
 import { toolProject } from "./helpers";
 import type { McpTool, McpToolContext } from "./types";
 
@@ -75,8 +75,8 @@ function visibleFor(t: McpTool, scopes: ReadonlySet<string>) {
 }
 
 /** Tool descriptors (`tools/list`) visible to a credential with the given scopes. */
-export function toolDescriptors(scopes: ReadonlySet<string>) {
-  return MCP_TOOLS.filter((t) => visibleFor(t, scopes)).map(toolDescriptor);
+export function toolDescriptors(scopes: ReadonlySet<string>, chatSession = false) {
+  return MCP_TOOLS.filter((t) => visibleFor(t, scopes) && !(chatSession && isChatBlockedTool(t.name))).map(toolDescriptor);
 }
 
 /** Tools grouped by domain with their required scope / permission (settings + docs pages). */
@@ -125,6 +125,11 @@ async function callTool(params: unknown, baseCtx: McpToolContext, info: CallInfo
     ...baseCtx,
     principal: { ...baseCtx.principal, permissions: new Set(baseCtx.principal.workspacePermissions), requiredPermission: undefined },
   };
+  // Session keys are minted only for the in-app chat's local agent (see isChatBlockedTool).
+  if (ctx.principal.kind === "session" && isChatBlockedTool(tool.name)) {
+    info.isError = true;
+    return toolError(`${tool.name} is not available from the in-app chat. Use the Vizcite app for this action.`);
+  }
   if (!ctx.principal.scopes.has(tool.scope)) {
     info.isError = true;
     return toolError(`This connection lacks the "${tool.scope}" scope required by ${tool.name}. Reconnect with more permissions or use another API key.`);
@@ -200,7 +205,7 @@ async function dispatch(msg: JsonRpcMessage, ctx: McpToolContext, info: CallInfo
     case "ping":
       return {};
     case "tools/list":
-      return { tools: toolDescriptors(ctx.principal.scopes) };
+      return { tools: toolDescriptors(ctx.principal.scopes, ctx.principal.kind === "session") };
     case "tools/call":
       return callTool(msg.params, ctx, info);
     case "resources/list":
