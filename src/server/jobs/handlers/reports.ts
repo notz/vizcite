@@ -6,7 +6,7 @@ import { reports } from "@/server/db/schema";
 import { defineJob, defineSchedule } from "../define";
 import { agentDesignSlide, agentRewrite, agentSummarize, generateHtmlReport } from "@/server/reports/ai";
 import { loadReportData } from "@/server/reports/data";
-import { claimDueSchedules, pruneDeliveries, runScheduleSend, SEND_JOB, type ScheduleSendPayload } from "@/server/reports/schedules";
+import { claimDueSchedules, pruneDeliveries, recoverStuckDeliveries, runScheduleSend, SEND_JOB, type ScheduleSendPayload } from "@/server/reports/schedules";
 import type { DateRangeValue } from "@/features/reports/lib/types";
 
 /** Agent-written, self-contained HTML report (open-seo style). */
@@ -58,7 +58,7 @@ defineJob<ReportAgentPayload>({
   },
 });
 
-/** Marks AI HTML reports stuck in queued/running (e.g. after a crash) as failed so they can be retried. */
+/** Marks AI HTML reports stuck in queued/running and email deliveries stuck in "sending" (e.g. after a crash) as failed so they can be retried. */
 defineSchedule({
   name: "reports.recover_stuck",
   cron: "*/15 * * * *",
@@ -67,6 +67,8 @@ defineSchedule({
       .update(reports)
       .set({ aiStatus: "failed", aiError: "Generation did not finish. Try again." })
       .where(and(eq(reports.kind, "html"), inArray(reports.aiStatus, ["queued", "running"]), lt(reports.updatedAt, new Date(Date.now() - 60 * 60_000))));
+    const n = await recoverStuckDeliveries();
+    if (n) console.warn(`[reports] recovered ${n} stuck report delivery(ies)`);
   },
 });
 

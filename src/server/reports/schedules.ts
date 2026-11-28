@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db/client";
 import {
@@ -409,6 +409,40 @@ export async function claimDueSchedules(now: Date = new Date(), limit = 100): Pr
       });
     }
     return due.length;
+  });
+}
+
+/** A send runs for minutes at most (job timeout 10 min); anything still "sending" after this lost its worker. */
+const STUCK_DELIVERY_MS = 30 * 60_000;
+/** A lost scheduled slot is only retried while it is this recent (no endless retry loops, no stale reports). */
+const RETRY_SLOT_MAX_AGE_MS = 24 * 3_600_000;
+
+/**
+ * Deliveries stuck in "sending" (redeploy or SMTP hang mid-send): marks them failed, updates the schedule's
+ * last status and, for scheduled slots, re-arms the slot so the next tick sends it again. Freeing the slot
+ * (dueAt = null) is what lets the retry insert a new delivery. Recipients that were already mailed before
+ * the crash may get the report twice; that beats a silent miss.
+ */
+export async function recoverStuckDeliveries(now: Date = new Date()): Promise<number> {
+  const message = "The send did not finish (the server restarted or the mail server hung).";
+  return db.transaction(async (tx) => {
+    const stuck = await tx
+      .select({ id: reportDeliveries.id, scheduleId: reportDeliveries.scheduleId, dueAt: reportDeliveries.dueAt })
+      .from(reportDeliveries)
+      .where(and(eq(reportDeliveries.status, "sending"), lt(reportDeliveries.createdAt, new Date(now.getTime() - STUCK_DELIVERY_MS))))
+      .for("update", { skipLocked: true });
+    for (const d of stuck) {
+      await tx.update(reportDeliveries).set({ status: "failed", error: message, finishedAt: now, dueAt: null }).where(eq(reportDeliveries.id, d.id));
+      if (!d.scheduleId) continue;
+      await tx.update(reportSchedules).set({ lastStatus: "failed", lastError: message }).where(eq(reportSchedules.id, d.scheduleId));
+      if (d.dueAt && now.getTime() - d.dueAt.getTime() < RETRY_SLOT_MAX_AGE_MS) {
+        await tx
+          .update(reportSchedules)
+          .set({ nextRunAt: d.dueAt })
+          .where(and(eq(reportSchedules.id, d.scheduleId), eq(reportSchedules.enabled, true), or(isNull(reportSchedules.nextRunAt), gt(reportSchedules.nextRunAt, d.dueAt))));
+      }
+    }
+    return stuck.length;
   });
 }
 

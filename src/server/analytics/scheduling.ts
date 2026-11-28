@@ -84,11 +84,11 @@ export async function pruneAnalyticsData() {
   await db.delete(trafficDaily).where(lt(trafficDaily.date, trafficCutoff));
   await db.delete(channelDaily).where(lt(channelDaily.date, trafficCutoff));
   await db.delete(botVisits).where(lt(botVisits.ts, botCutoff));
-  // Uploads that never finished within a day are marked failed and their temp files removed.
+  // Uploads that never finished within a day (still uploading, or processing when the worker crashed) are marked failed and their temp files removed.
   const stale = await db
     .update(logUploads)
     .set({ status: "failed", error: "Upload did not complete.", finishedAt: new Date() })
-    .where(and(inArray(logUploads.status, ["uploading"]), lt(logUploads.createdAt, sql`now() - interval '1 day'`)))
+    .where(and(inArray(logUploads.status, ["uploading", "processing"]), lt(logUploads.createdAt, sql`now() - interval '1 day'`)))
     .returning({ id: logUploads.id });
   const dir = uploadsDir();
   for (const s of stale) await fs.rm(path.join(dir, `${s.id}.log`), { force: true }).catch(() => {});

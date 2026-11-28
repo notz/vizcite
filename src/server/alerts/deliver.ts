@@ -3,7 +3,7 @@ import "server-only";
  * Alert delivery: in-app notifications (inline), outbound webhook event `alert.triggered` (bus),
  * email + Slack via the `alerts.deliver` job (retried; each channel is sent at most once).
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { alertEvents, alertRules, notifications, projects, type AlertChannels, type AlertDelivery } from "@/server/db/schema";
 import { decryptJson } from "@/server/crypto";
@@ -95,9 +95,40 @@ export async function deliverAlertEvent(event: AlertEventRow, rule: AlertRuleRow
   await saveDelivery(event.id, delivery);
   if (channels.emails.length || (channels.slack && rule.slackWebhook)) {
     // Channels are chosen by the user, so demo projects deliver too (no data provider is called).
-    await enqueueJob(ALERT_DELIVER_JOB, { eventId: event.id }, { projectId: event.projectId, maxAttempts: 3, priority: 50, allowDemo: true });
+    await enqueueJob(ALERT_DELIVER_JOB, { eventId: event.id }, { projectId: event.projectId, maxAttempts: 3, priority: 50, allowDemo: true, dedupeKey: `${ALERT_DELIVER_JOB}:${event.id}` });
   }
   return delivery;
+}
+
+/**
+ * Safety net for the gap between committing an event and delivering it (crash, DB error): re-delivers
+ * events fired 10-60 minutes ago whose delivery record is still empty. The delay leaves the normal
+ * path time to finish; once a delivery record is saved the event is no longer picked up.
+ */
+export async function redeliverStaleEvents(now: Date = new Date()): Promise<number> {
+  const rows = await db
+    .select({ event: alertEvents, rule: alertRules, projectName: projects.name })
+    .from(alertEvents)
+    .innerJoin(projects, eq(projects.id, alertEvents.projectId))
+    .innerJoin(alertRules, and(eq(alertRules.id, alertEvents.ruleId), eq(alertRules.projectId, alertEvents.projectId)))
+    .where(
+      and(
+        sql`${alertEvents.delivery} = '{}'::jsonb`,
+        lt(alertEvents.firedAt, new Date(now.getTime() - 10 * 60_000)),
+        gt(alertEvents.firedAt, new Date(now.getTime() - 60 * 60_000)),
+      ),
+    )
+    .limit(100);
+  let n = 0;
+  for (const { event, rule, projectName } of rows) {
+    try {
+      await deliverAlertEvent(event, rule, projectName);
+      n++;
+    } catch (err) {
+      console.error(`[alerts] re-delivery of ${event.id} failed`, err);
+    }
+  }
+  return n;
 }
 
 function slackEscape(s: string): string {

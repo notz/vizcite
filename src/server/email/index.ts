@@ -23,6 +23,9 @@ const formatBytes = (n: number) => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(
 
 export type MailResult = { delivered: boolean; transport: "smtp" | "log"; messageId?: string; error?: string };
 
+/** An unreachable or hung SMTP server must not block a send (and its job) for minutes. */
+const SMTP_TIMEOUTS = { connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000 };
+
 type Transport = { from: string; replyTo?: string; transporter: Transporter };
 
 async function buildTransport(): Promise<Transport | null> {
@@ -38,6 +41,7 @@ async function buildTransport(): Promise<Transport | null> {
         secure: smtp.secure || smtp.port === 465,
         auth: smtp.user ? { user: smtp.user, pass: smtp.password } : undefined,
         requireTLS: !smtp.secure && smtp.port === 587,
+        ...SMTP_TIMEOUTS,
       }),
     };
   }
@@ -50,7 +54,7 @@ async function buildTransport(): Promise<Transport | null> {
 async function defaultTransport(): Promise<Transport | null> {
   const { smtpUrl, mailFrom } = env.bootstrap;
   if (!smtpUrl || !mailFrom) return null;
-  return { from: mailFrom, transporter: nodemailer.createTransport(smtpUrl) };
+  return { from: mailFrom, transporter: nodemailer.createTransport({ url: smtpUrl, ...SMTP_TIMEOUTS }) };
 }
 
 /** True when mail goes out through the platform default instead of the admin panel settings. */
