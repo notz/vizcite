@@ -1,5 +1,7 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { clientIp } from "@/server/http/request";
+import { rateLimit } from "@/server/rate-limit";
 import { timingSafeEqualStr } from "@/server/crypto";
 import { getReportByShareToken } from "./service";
 import { SHARE_TOKEN_RE, shareCookieName, shareCookieValue } from "./share";
@@ -21,4 +23,10 @@ export async function getShareAccess(token: string): Promise<ShareAccess> {
     if (!got || !timingSafeEqualStr(got, expected)) return { state: "locked", title: found.r.title };
   }
   return { state: "ok", found };
+}
+
+/** Per-IP cap on public share page renders (each live render runs ~25 aggregate queries). */
+export async function allowShareView(): Promise<boolean> {
+  const ip = (await clientIp(await headers())) ?? "unknown";
+  return rateLimit(`share:view:${ip}`, 60, 60_000);
 }

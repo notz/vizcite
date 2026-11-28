@@ -25,12 +25,13 @@ export async function POST(req: Request, ctx: RouteContext<"/api/public/products
   const { projectId } = await ctx.params;
   if (!/^prj_[a-z0-9]{6,40}$/i.test(projectId)) return error(404, "Unknown project.");
   const ip = clientIpSync(req.headers) ?? "unknown";
-  if (!rateLimit(`product-push:${projectId}`, 60, 60_000) || !rateLimit(`product-push-ip:${ip}`, 120, 60_000))
-    return error(429, "Too many requests. Please slow down.");
+  // Pre-auth limit is per IP only: a per-project bucket charged before the token check would let anyone lock out the real feed.
+  if (!rateLimit(`product-push-ip:${ip}`, 120, 60_000)) return error(429, "Too many requests. Please slow down.");
 
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.match(/^Bearer\s+(\S+)$/i)?.[1] ?? "";
   if (!token || !(await verifyPushToken(projectId, token))) return error(401, "Invalid or missing bearer token.");
+  if (!rateLimit(`product-push:${projectId}`, 60, 60_000)) return error(429, "Too many requests. Please slow down.");
 
   const len = Number(req.headers.get("content-length") ?? 0);
   if (len > MAX_BODY_BYTES) return error(413, "Payload too large (max 10 MB).");

@@ -581,3 +581,21 @@ export async function loadReportData(projectId: string, range: DateRangeValue | 
     other: { ...other, ...blocks },
   };
 }
+
+const BUNDLE_TTL_MS = 60_000;
+const BUNDLE_CACHE_MAX = 200;
+// shortcut: per-process cache (up to 60 s stale, not shared between replicas); move to a shared cache before running replicas.
+const bundleCache = new Map<string, { at: number; bundle: Promise<DataBundle> }>();
+
+/** `loadReportData` for public share views: concurrent and repeated views of one report share a single load. */
+export function loadReportDataCached(reportId: string, projectId: string, range: DateRangeValue | null | undefined): Promise<DataBundle> {
+  const key = `${reportId}:${JSON.stringify(range ?? null)}`;
+  const hit = bundleCache.get(key);
+  if (hit && Date.now() - hit.at < BUNDLE_TTL_MS) return hit.bundle;
+  const bundle = loadReportData(projectId, range);
+  bundleCache.delete(key);
+  bundleCache.set(key, { at: Date.now(), bundle });
+  if (bundleCache.size > BUNDLE_CACHE_MAX) bundleCache.delete(bundleCache.keys().next().value!);
+  bundle.catch(() => bundleCache.delete(key));
+  return bundle;
+}
