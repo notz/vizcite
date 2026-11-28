@@ -1,6 +1,6 @@
 import "server-only";
 import type { DataBundle } from "@/features/reports/lib/bundle";
-import type { ResolvedPeriod } from "@/features/reports/lib/period";
+import { clampPeriodEnd, type ResolvedPeriod } from "@/features/reports/lib/period";
 import type { AnalyticsPeriod } from "@/server/analytics/period";
 import { getBotOverview, getCrawledPages, getPerformance } from "@/server/analytics/bots/queries";
 import { getEngagementBenchmark, getTrafficOverview, getTrafficSources, getTrafficTable } from "@/server/analytics/traffic/queries";
@@ -66,7 +66,7 @@ export async function loadReportBlocks(projectId: string, p: ResolvedPeriod): Pr
   const [bots, attribution, humanTraffic] = await Promise.all([
     safe("bot traffic", () => loadBots(projectId, period)),
     safe("attribution", () => loadAttribution(projectId, period)),
-    safe("AI traffic", () => loadHumanTraffic(projectId, period)),
+    safe("AI traffic", () => loadHumanTraffic(projectId, analyticsPeriod(clampPeriodEnd(p, 1)))),
   ]);
   return { bots, attribution, humanTraffic };
 }

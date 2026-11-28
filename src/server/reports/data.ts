@@ -4,7 +4,7 @@ import { db } from "@/server/db/client";
 import { projects } from "@/server/db/schema";
 import { getEngine } from "@/lib/engines";
 import type { BrandRow, DataBundle, Kpis, PromptRow, StatementRow, TaskRow, TrendPoint } from "@/features/reports/lib/bundle";
-import { daysBetween, resolveReportPeriod, type ResolvedPeriod } from "@/features/reports/lib/period";
+import { clampPeriodEnd, daysBetween, resolveReportPeriod, type ResolvedPeriod } from "@/features/reports/lib/period";
 import type { DateRangeValue } from "@/features/reports/lib/types";
 import { getBrandKit } from "./brand";
 import { loadReportBlocks } from "./data-blocks";
@@ -468,7 +468,10 @@ async function loadAi(projectId: string, p: ResolvedPeriod, ownName: string, own
   };
 }
 
-async function loadOther(projectId: string, p: ResolvedPeriod): Promise<DataBundle["other"]> {
+async function loadOther(projectId: string, period: ResolvedPeriod): Promise<DataBundle["other"]> {
+  // Search Console trails ~2 days, traffic rows end yesterday: clamp each so partial days don't read as a drop.
+  const sp = clampPeriodEnd(period, 2);
+  const tp = clampPeriodEnd(period, 1);
   const [taskRows, openRows, auditRows, crawlRows, scRows, trafficRows] = await Promise.all([
     qSafe(sql`
       SELECT title, category, priority, impact, effort, status FROM optimize_tasks
@@ -483,18 +486,18 @@ async function loadOther(projectId: string, p: ResolvedPeriod): Promise<DataBund
       WHERE project_id = ${projectId} AND status = 'completed' ORDER BY completed_at DESC NULLS LAST LIMIT 1`),
     qSafe(sql`
       SELECT
-        coalesce(sum(clicks) FILTER (WHERE date BETWEEN ${p.from} AND ${p.to}), 0) AS clicks,
-        coalesce(sum(impressions) FILTER (WHERE date BETWEEN ${p.from} AND ${p.to}), 0) AS impressions,
-        coalesce(sum(clicks) FILTER (WHERE date BETWEEN ${p.prevFrom} AND ${p.prevTo}), 0) AS prev_clicks,
-        coalesce(sum(impressions) FILTER (WHERE date BETWEEN ${p.prevFrom} AND ${p.prevTo}), 0) AS prev_impressions,
+        coalesce(sum(clicks) FILTER (WHERE date BETWEEN ${sp.from} AND ${sp.to}), 0) AS clicks,
+        coalesce(sum(impressions) FILTER (WHERE date BETWEEN ${sp.from} AND ${sp.to}), 0) AS impressions,
+        coalesce(sum(clicks) FILTER (WHERE date BETWEEN ${sp.prevFrom} AND ${sp.prevTo}), 0) AS prev_clicks,
+        coalesce(sum(impressions) FILTER (WHERE date BETWEEN ${sp.prevFrom} AND ${sp.prevTo}), 0) AS prev_impressions,
         count(*) AS rows
       FROM analytics_sc_daily WHERE project_id = ${projectId} AND source = 'google'`),
     qSafe(sql`
       SELECT
-        coalesce(sum(sessions) FILTER (WHERE date BETWEEN ${p.from} AND ${p.to}), 0) AS sessions,
-        coalesce(sum(conversions) FILTER (WHERE date BETWEEN ${p.from} AND ${p.to}), 0) AS conversions,
-        coalesce(sum(revenue) FILTER (WHERE date BETWEEN ${p.from} AND ${p.to}), 0) AS revenue,
-        coalesce(sum(sessions) FILTER (WHERE date BETWEEN ${p.prevFrom} AND ${p.prevTo}), 0) AS prev_sessions,
+        coalesce(sum(sessions) FILTER (WHERE date BETWEEN ${tp.from} AND ${tp.to}), 0) AS sessions,
+        coalesce(sum(conversions) FILTER (WHERE date BETWEEN ${tp.from} AND ${tp.to}), 0) AS conversions,
+        coalesce(sum(revenue) FILTER (WHERE date BETWEEN ${tp.from} AND ${tp.to}), 0) AS revenue,
+        coalesce(sum(sessions) FILTER (WHERE date BETWEEN ${tp.prevFrom} AND ${tp.prevTo}), 0) AS prev_sessions,
         count(*) AS rows
       FROM analytics_traffic_rows WHERE project_id = ${projectId}`),
   ]);
