@@ -58,7 +58,7 @@ function escapeCell(v: unknown, delimiter: string): string {
   if (v == null) return "";
   let s = String(v);
   // Neutralize spreadsheet formula injection.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (!(typeof v === "number" && Number.isFinite(v)) && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return s.includes('"') || s.includes(delimiter) || s.includes("\n") || s.includes("\r") ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

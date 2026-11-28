@@ -122,7 +122,7 @@ function csvCell(v: unknown): string {
   if (v == null) return "";
   const s = Array.isArray(v) ? v.join("; ") : typeof v === "boolean" ? (v ? "true" : "false") : String(v);
   // Neutralise spreadsheet formulas and quote.
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  const safe = !(typeof v === "number" && Number.isFinite(v)) && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return /[",\n\r;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
