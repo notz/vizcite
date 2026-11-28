@@ -19,6 +19,7 @@ services:
   app:
     image: ghcr.io/notz/vizcite:${VIZCITE_VERSION:-latest}
     restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       - DOMAIN=${DOMAIN:?Set DOMAIN in .env}
       - DATABASE_URL=postgres://vizcite:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/vizcite

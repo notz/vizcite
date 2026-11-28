@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { jobs } from "@/server/db/schema";
 
@@ -129,15 +129,41 @@ export async function failJob(job: JobRow, error: unknown, retryable = true) {
     .where(eq(jobs.id, job.id));
 }
 
-/** Re-queues jobs whose worker died (locked for too long). */
-export async function recoverStaleJobs(staleAfterMs = 15 * 60_000) {
-  const secs = Math.round(staleAfterMs / 1000);
-  // Jobs whose worker died (no heartbeat): retry if attempts remain, otherwise fail them.
+/**
+ * Settles `running` jobs matched by `where`: types in `nonRetryableTypes` (handlers with retryable: false) are
+ * failed, never re-run, because a second run would repeat their side effects (LLM calls, sends). `exhausted`
+ * adds the rows that must fail anyway; the rest go back to the queue (`requeueSet` may refund the attempt).
+ */
+async function settleRunning(where: SQL, nonRetryableTypes: string[], exhausted: SQL, reason: string, requeueSet: SQL) {
+  const noRetry = nonRetryableTypes.length ? inArray(jobs.type, nonRetryableTypes) : sql`false`;
   await db.execute(sql`
     UPDATE jobs SET status = 'failed', locked_by = NULL, finished_at = now(), updated_at = now(),
-      last_error = COALESCE(last_error, 'Worker stopped while the job was running')
-    WHERE status = 'running' AND locked_at < now() - (${secs} || ' seconds')::interval AND attempts >= max_attempts`);
+      last_error = COALESCE(last_error, ${reason})
+    WHERE status = 'running' AND ${where} AND (${exhausted} OR ${noRetry})`);
   await db.execute(sql`
-    UPDATE jobs SET status = 'queued', locked_by = NULL, updated_at = now()
-    WHERE status = 'running' AND locked_at < now() - (${secs} || ' seconds')::interval AND attempts < max_attempts`);
+    UPDATE jobs SET status = 'queued', locked_by = NULL, updated_at = now()${requeueSet}
+    WHERE status = 'running' AND ${where}`);
+}
+
+/** Settles jobs whose worker died (locked for too long): re-queues them while attempts remain, otherwise fails them. */
+export async function recoverStaleJobs(staleAfterMs = 15 * 60_000, nonRetryableTypes: string[] = []) {
+  const secs = Math.round(staleAfterMs / 1000);
+  await settleRunning(
+    sql`locked_at < now() - (${secs} || ' seconds')::interval`,
+    nonRetryableTypes,
+    sql`attempts >= max_attempts`,
+    "Worker stopped while the job was running",
+    sql``,
+  );
+}
+
+/** On shutdown: hands this worker's unfinished jobs back at once (the attempt is refunded) instead of waiting for the stale sweep. */
+export async function releaseWorkerJobs(workerId: string, nonRetryableTypes: string[] = []) {
+  await settleRunning(
+    sql`locked_by = ${workerId}`,
+    nonRetryableTypes,
+    sql`false`,
+    "Worker shut down while the job was running",
+    sql`, attempts = attempts - 1`,
+  );
 }
