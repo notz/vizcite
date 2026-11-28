@@ -42,7 +42,8 @@ export function sanitizeReportHtml(html: string): string {
   return $.html();
 }
 
-export function reportDocumentResponse(html: string, opts: { print?: boolean; shared?: boolean } = {}): Response {
+/** `passwordProtected` shares must never sit in a shared cache (proxy/CDN would serve them without the password). */
+export function reportDocumentResponse(html: string, opts: { print?: boolean; shared?: boolean; passwordProtected?: boolean } = {}): Response {
   let body = sanitizeReportHtml(html);
   let csp = `sandbox allow-popups allow-popups-to-escape-sandbox; ${BASE_CSP}`;
   if (opts.print) {
@@ -58,7 +59,7 @@ export function reportDocumentResponse(html: string, opts: { print?: boolean; sh
       "Cross-Origin-Opener-Policy": "same-origin",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": opts.shared ? "public, max-age=0, s-maxage=60" : "private, no-store",
+      "Cache-Control": opts.shared && !opts.passwordProtected ? "public, max-age=0, s-maxage=60" : "private, no-store",
       ...(opts.shared ? { "X-Robots-Tag": "noindex, nofollow" } : {}),
     },
   });

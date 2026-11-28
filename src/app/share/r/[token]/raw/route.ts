@@ -18,5 +18,5 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/share/r/[token]/
   if (access.state !== "ok") return NOT_SHARED();
   const { r } = access.found;
   if (r.kind !== "html" || !r.html) return NOT_SHARED();
-  return reportDocumentResponse(r.html, { print, shared: true });
+  return reportDocumentResponse(r.html, { print, shared: true, passwordProtected: !!r.sharePasswordHash });
 }

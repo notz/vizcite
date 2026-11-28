@@ -316,7 +316,17 @@ export async function updateShare(projectId: string, reportId: string, input: Sh
     set.snapshotAt = new Date();
   }
   const [updated] = await db.update(reports).set(set).where(eq(reports.id, row.id)).returning();
+  // "Link disabled" means no public access: emailed delivery links of this report stop working too.
+  if (!input.enabled) await expireDeliveryLinks(projectId, row.id);
   return updated!;
+}
+
+/** Expires every live emailed delivery link of a report and drops the frozen snapshots. */
+async function expireDeliveryLinks(projectId: string, reportId: string) {
+  await db
+    .update(reportDeliveries)
+    .set({ expiresAt: new Date(), snapshot: null })
+    .where(and(eq(reportDeliveries.reportId, reportId), eq(reportDeliveries.projectId, projectId), gt(reportDeliveries.expiresAt, new Date())));
 }
 
 /**
@@ -330,10 +340,7 @@ export async function revokeShare(projectId: string, reportId: string, userId: s
     .set({ shareEnabled: false, shareToken: null, sharedAt: null, sharePasswordHash: null, updatedBy: userId })
     .where(eq(reports.id, row.id))
     .returning();
-  await db
-    .update(reportDeliveries)
-    .set({ expiresAt: new Date(), snapshot: null })
-    .where(and(eq(reportDeliveries.reportId, row.id), eq(reportDeliveries.projectId, projectId), gt(reportDeliveries.expiresAt, new Date())));
+  await expireDeliveryLinks(projectId, row.id);
   return updated!;
 }
 

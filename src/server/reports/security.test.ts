@@ -5,7 +5,7 @@ import { buildLibraryDeck } from "@/features/reports/lib/templates/library";
 import { PITCH_THEME } from "@/features/reports/lib/theme";
 import type { ProjectContext } from "@/server/auth/context";
 import { canManageWorkspaceReports } from "./access";
-import { sanitizeReportHtml } from "./document";
+import { reportDocumentResponse, sanitizeReportHtml } from "./document";
 import { fetchPublicImage, readBytesCapped } from "./safe-fetch";
 import { SHARE_PASSWORD_MIN, hashSharePassword, verifySharePassword } from "./share";
 
@@ -79,5 +79,14 @@ describe("public share data (L11)", () => {
     expect(resolveToken("brand.name", { bundle: null, resolved }).text).toBe("Acme");
     // tokens that are not on the slides resolve to a dash, not to real data
     expect(resolveToken("ai.top_prompt", { bundle: null, resolved }).text).toBe("—");
+  });
+});
+
+describe("shared document caching", () => {
+  it("lets shared caches hold open links but never password-protected ones", () => {
+    expect(reportDocumentResponse("<p>x</p>", { shared: true }).headers.get("Cache-Control")).toBe("public, max-age=0, s-maxage=60");
+    const locked = reportDocumentResponse("<p>x</p>", { shared: true, passwordProtected: true });
+    expect(locked.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(locked.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
   });
 });
