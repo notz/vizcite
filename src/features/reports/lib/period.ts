@@ -37,26 +37,41 @@ function label(from: string, to: string): string {
 /** Resolves a report date range into concrete UTC day bounds + the previous period of equal length. */
 export function resolveReportPeriod(range: DateRangeValue | null | undefined, now = new Date()): ResolvedPeriod {
   const today = utcDay(now);
+  // Rolling presets end at the last complete day: analytics tables have no rows for today yet.
+  const yesterday = addDays(today, -1);
   let from: Date;
-  let to: Date = today;
+  let to: Date = yesterday;
   const preset = range?.preset ?? "30d";
   if (preset === "custom" && range?.from && /^\d{4}-\d{2}-\d{2}$/.test(range.from)) {
     from = parseISO(`${range.from}T00:00:00Z`);
-    to = range.to && /^\d{4}-\d{2}-\d{2}$/.test(range.to) ? parseISO(`${range.to}T00:00:00Z`) : today;
+    to = range.to && /^\d{4}-\d{2}-\d{2}$/.test(range.to) ? parseISO(`${range.to}T00:00:00Z`) : yesterday;
     if (to < from) [from, to] = [to, from];
   } else if (preset === "mtd") {
-    from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
+    from = new Date(Date.UTC(yesterday.getUTCFullYear(), yesterday.getUTCMonth(), 1));
   } else if (preset === "last_month") {
     from = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - 1, 1));
     to = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 0));
   } else {
     const days = preset === "7d" ? 7 : preset === "90d" ? 90 : 30;
-    from = addDays(today, -(days - 1));
+    from = addDays(yesterday, -(days - 1));
   }
   const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86400000) + 1);
   const prevTo = addDays(from, -1);
   const prevFrom = addDays(prevTo, -(days - 1));
   return { from: iso(from), to: iso(to), days, prevFrom: iso(prevFrom), prevTo: iso(prevTo), label: label(iso(from), iso(to)) };
+}
+
+/**
+ * Ends the period at the last day with complete data for a source that trails by `lagDays` (Search
+ * Console ~2 days, traffic 1) and shortens the current period; the previous period keeps the same
+ * length so deltas compare like with like.
+ */
+export function clampPeriodEnd(p: ResolvedPeriod, lagDays: number, now = new Date()): ResolvedPeriod {
+  const latest = iso(addDays(utcDay(now), -lagDays));
+  if (p.to <= latest) return p;
+  const to = latest < p.from ? p.from : latest;
+  const days = daysBetween(p.from, to).length;
+  return { ...p, to, days, prevFrom: iso(addDays(parseISO(`${p.prevTo}T00:00:00Z`), -(days - 1))), label: label(p.from, to) };
 }
 
 export function rangeLabel(range: DateRangeValue | null | undefined): string {

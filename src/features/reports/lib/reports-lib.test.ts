@@ -3,7 +3,7 @@ import PptxGenJS from "pptxgenjs";
 import { aabb, resizeRotated, snapBox } from "../components/editor/geometry";
 import { emptyBundle } from "./bundle";
 import { CHARTS, LISTS, TABLES, TOKENS, formatValue, interpolate, resolveToken } from "./catalog";
-import { resolveReportPeriod } from "./period";
+import { clampPeriodEnd, resolveReportPeriod } from "./period";
 import { buildPptx } from "./pptx";
 import { LIBRARY_TEMPLATES, buildLibraryDeck } from "./templates/library";
 import { parseMarkup, toMarkup, tokensIn } from "./text";
@@ -31,11 +31,25 @@ describe("markup", () => {
 describe("periods", () => {
   it("resolves presets with an equally long previous period", () => {
     const p = resolveReportPeriod({ preset: "7d" }, new Date("2026-09-25T10:00:00Z"));
-    expect(p).toMatchObject({ from: "2026-09-19", to: "2026-09-25", days: 7, prevFrom: "2026-09-12", prevTo: "2026-09-18" });
+    expect(p).toMatchObject({ from: "2026-09-18", to: "2026-09-24", days: 7, prevFrom: "2026-09-11", prevTo: "2026-09-17" });
+    const mtd = resolveReportPeriod({ preset: "mtd" }, new Date("2026-10-01T10:00:00Z"));
+    expect(mtd).toMatchObject({ from: "2026-09-01", to: "2026-09-30", days: 30 });
     const lm = resolveReportPeriod({ preset: "last_month" }, new Date("2026-09-25T10:00:00Z"));
     expect(lm).toMatchObject({ from: "2026-08-01", to: "2026-08-31", days: 31 });
     const custom = resolveReportPeriod({ preset: "custom", from: "2026-09-10", to: "2026-09-01" });
     expect(custom).toMatchObject({ from: "2026-09-01", to: "2026-09-10", days: 10 });
+  });
+});
+
+describe("clampPeriodEnd", () => {
+  const now = new Date("2026-09-25T10:00:00Z");
+  it("ends at the last complete day and shortens the previous period to match", () => {
+    const p = clampPeriodEnd(resolveReportPeriod({ preset: "7d" }, now), 2, now);
+    expect(p).toMatchObject({ from: "2026-09-18", to: "2026-09-23", days: 6, prevFrom: "2026-09-12", prevTo: "2026-09-17" });
+  });
+  it("leaves periods that already end early untouched", () => {
+    const p = resolveReportPeriod({ preset: "last_month" }, now);
+    expect(clampPeriodEnd(p, 2, now)).toBe(p);
   });
 });
 
