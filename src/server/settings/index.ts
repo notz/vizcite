@@ -60,6 +60,22 @@ export async function updateSetting<K extends SettingsKey>(
   patch: Partial<Settings<K>>,
   actorId?: string | null,
 ): Promise<Settings<K>> {
+  // getSetting() reads unreadable secrets as empty; saving would encrypt those blanks over the old ciphertext.
+  const [row] = await db.select({ secret: appSettings.secret }).from(appSettings).where(eq(appSettings.key, key)).limit(1);
+  if (row?.secret) {
+    try {
+      decryptJson(row.secret);
+    } catch {
+      const supplied = patch as Record<string, unknown>;
+      const secretKeys = settingsRegistry[key].secrets as readonly string[];
+      if (!secretKeys.every((s) => supplied[s] !== undefined && supplied[s] !== "__keep__")) {
+        throw new Error(
+          "The stored secrets for this settings group cannot be read (APP_SECRET is wrong or was changed). " +
+            "Restore the original APP_SECRET, or enter every secret field again, before saving.",
+        );
+      }
+    }
+  }
   const current = (await getSetting(key)) as Record<string, unknown>;
   const next: Record<string, unknown> = { ...current };
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
