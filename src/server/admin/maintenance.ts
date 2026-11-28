@@ -1,7 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, or, sql, type SQL } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { db } from "@/server/db/client";
-import { auditLogs, invitations, jobs, loginTokens, projects, sessions } from "@/server/db/schema";
+import { auditLogs, invitations, jobs, loginTokens, notifications, projects, sessions, usageEvents } from "@/server/db/schema";
 import { getSetting } from "@/server/settings";
 import { logAudit } from "@/server/audit";
 
@@ -9,13 +10,18 @@ import { logAudit } from "@/server/audit";
  * Housekeeping tasks run by the `core.maintenance` job (hourly + daily schedules) and on demand
  * from Admin → System.
  */
-export const MAINTENANCE_TASKS = ["tokens", "sessions", "invitations", "pitch", "auditLogs", "jobs"] as const;
+export const MAINTENANCE_TASKS = ["tokens", "sessions", "invitations", "pitch", "auditLogs", "jobs", "siteAudits", "usageEvents", "notifications"] as const;
 export type MaintenanceTask = (typeof MAINTENANCE_TASKS)[number];
 
 export const HOURLY_TASKS: MaintenanceTask[] = ["tokens", "sessions", "invitations", "pitch"];
-export const DAILY_TASKS: MaintenanceTask[] = ["auditLogs", "jobs"];
+export const DAILY_TASKS: MaintenanceTask[] = ["auditLogs", "jobs", "siteAudits", "usageEvents", "notifications"];
 
 const DAY = 86_400_000;
+/** Newest site audits kept per project (an audit stores every crawled page and link). */
+export const SITE_AUDITS_KEPT_PER_PROJECT = 20;
+const USAGE_RETENTION_DAYS = 396; // ~13 months
+const NOTIFICATION_RETENTION_DAYS = 90;
+const DELETE_BATCH = 5_000;
 
 function count(rows: unknown): number {
   return Array.isArray(rows) ? rows.length : 0;
@@ -106,6 +112,53 @@ export async function pruneFinishedJobs(): Promise<number> {
   return count(rows);
 }
 
+/** Deletes matching rows in batches so one huge DELETE does not hold locks or bloat WAL. */
+async function deleteInBatches(table: PgTable, idColumn: PgColumn, where: SQL): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const ids = (await db.select({ id: idColumn }).from(table).where(where).limit(DELETE_BATCH)).map((r) => r.id as string);
+    if (ids.length) await db.delete(table).where(inArray(idColumn, ids));
+    total += ids.length;
+    if (ids.length < DELETE_BATCH) return total;
+  }
+}
+
+/**
+ * Deletes finished site audits beyond the newest SITE_AUDITS_KEPT_PER_PROJECT of each project; pages, links and
+ * issues go with them (ON DELETE CASCADE). Queued/running audits are never deleted. Batched by audit because each
+ * one cascades to thousands of rows.
+ */
+export async function pruneSiteAudits(keep = SITE_AUDITS_KEPT_PER_PROJECT, projectId?: string): Promise<number> {
+  const scope = projectId ? sql`WHERE project_id = ${projectId}` : sql``;
+  let total = 0;
+  for (;;) {
+    const rows = await db.execute(sql`
+      DELETE FROM site_audits WHERE id IN (
+        SELECT id FROM (
+          SELECT id, status, row_number() OVER (PARTITION BY project_id ORDER BY started_at DESC, id DESC) AS rn FROM site_audits ${scope}
+        ) ranked
+        WHERE rn > ${keep} AND status IN ('completed', 'failed', 'cancelled')
+        LIMIT 10)
+      RETURNING id`);
+    total += count(rows);
+    if (count(rows) < 10) return total;
+  }
+}
+
+/** Deletes usage events older than ~13 months (budget checks only look at the current month). */
+export async function pruneUsageEvents(): Promise<number> {
+  return deleteInBatches(usageEvents, usageEvents.id, lt(usageEvents.createdAt, new Date(Date.now() - USAGE_RETENTION_DAYS * DAY)));
+}
+
+/** Deletes read notifications older than 90 days. */
+export async function pruneNotifications(): Promise<number> {
+  return deleteInBatches(
+    notifications,
+    notifications.id,
+    and(isNotNull(notifications.readAt), lt(notifications.createdAt, new Date(Date.now() - NOTIFICATION_RETENTION_DAYS * DAY)))!,
+  );
+}
+
 const RUNNERS: Record<MaintenanceTask, () => Promise<number>> = {
   tokens: purgeLoginTokens,
   sessions: purgeSessions,
@@ -113,6 +166,9 @@ const RUNNERS: Record<MaintenanceTask, () => Promise<number>> = {
   pitch: expirePitchProjects,
   auditLogs: pruneAuditLogs,
   jobs: pruneFinishedJobs,
+  siteAudits: pruneSiteAudits,
+  usageEvents: pruneUsageEvents,
+  notifications: pruneNotifications,
 };
 
 export type MaintenanceResult = Partial<Record<MaintenanceTask, number | string>>;

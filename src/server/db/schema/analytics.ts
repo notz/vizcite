@@ -37,7 +37,7 @@ export const scDaily = pgTable(
     position: doublePrecision(),
     updatedAt: updatedAt(),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.source, t.date] })],
+  (t) => [primaryKey({ columns: [t.projectId, t.source, t.date] }), index("analytics_sc_daily_date_idx").on(t.date)],
 );
 
 /**
@@ -59,7 +59,7 @@ export const scQueries = pgTable(
     impressions: integer().notNull().default(0),
     position: doublePrecision(),
   },
-  (t) => [index("analytics_sc_queries_idx").on(t.projectId, t.source, t.date)],
+  (t) => [index("analytics_sc_queries_idx").on(t.projectId, t.source, t.date), index("analytics_sc_queries_date_idx").on(t.date)],
 );
 
 /** Page × query rows per day (Google: [date, page, query]; Bing: page stats with query ""). */
@@ -77,7 +77,7 @@ export const scPages = pgTable(
     impressions: integer().notNull().default(0),
     position: doublePrecision(),
   },
-  (t) => [index("analytics_sc_pages_idx").on(t.projectId, t.source, t.date)],
+  (t) => [index("analytics_sc_pages_idx").on(t.projectId, t.source, t.date), index("analytics_sc_pages_date_idx").on(t.date)],
 );
 
 /** Intent labels for search queries (heuristic by default, refined by LLM on demand). */
@@ -132,7 +132,7 @@ export const trafficRows = pgTable(
     /** Page views of these sessions (pages / session); 0 when the provider doesn't report them. */
     pageviews: doublePrecision().notNull().default(0),
   },
-  (t) => [index("analytics_traffic_rows_idx").on(t.projectId, t.provider, t.date)],
+  (t) => [index("analytics_traffic_rows_idx").on(t.projectId, t.provider, t.date), index("analytics_traffic_rows_date_idx").on(t.date)],
 );
 
 /**
@@ -160,7 +160,7 @@ export const channelDaily = pgTable(
     users: integer().notNull().default(0),
     updatedAt: updatedAt(),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.provider, t.channel, t.date] })],
+  (t) => [primaryKey({ columns: [t.projectId, t.provider, t.channel, t.date] }), index("analytics_channel_daily_date_idx").on(t.date)],
 );
 
 /** All-traffic daily totals (context for the AI share of sessions). */
@@ -177,7 +177,7 @@ export const trafficDaily = pgTable(
     revenue: doublePrecision().notNull().default(0),
     updatedAt: updatedAt(),
   },
-  (t) => [primaryKey({ columns: [t.projectId, t.provider, t.date] })],
+  (t) => [primaryKey({ columns: [t.projectId, t.provider, t.date] }), index("analytics_traffic_daily_date_idx").on(t.date)],
 );
 
 /* ───────────────────────────── Bot traffic (server logs / CDN) ───────────────────────────── */
@@ -216,6 +216,7 @@ export const botVisits = pgTable(
     uniqueIndex("analytics_bot_visits_dedupe_uq").on(t.projectId, t.dedupeKey),
     index("analytics_bot_visits_ts_idx").on(t.projectId, t.ts),
     index("analytics_bot_visits_path_idx").on(t.projectId, t.path),
+    index("analytics_bot_visits_ts_only_idx").on(t.ts),
   ],
 );
 
