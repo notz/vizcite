@@ -15,6 +15,13 @@
       "when": 1795528486876,
       "tag": "0001_drop_bot_visits_ip",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795885568565,
+      "tag": "0002_red_ogun",
+      "breakpoints": true
     }
   ]
 }

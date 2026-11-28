@@ -392,7 +392,7 @@ function DangerZone() {
           <div className="min-w-0 space-y-0.5">
             <p className="text-sm font-medium">Run maintenance now</p>
             <p className="text-xs text-muted-foreground">
-              Purges expired sign-in tokens and sessions, expires invitations and pitch projects, prunes old audit entries and finished jobs.
+              Purges expired sign-in tokens and sessions, expires invitations and pitch projects, prunes old audit entries, finished jobs, old site audits (keeps the newest 20 per project), usage events older than 13 months and read notifications older than 90 days.
               Runs automatically every hour / night.
             </p>
             {jobId && (
