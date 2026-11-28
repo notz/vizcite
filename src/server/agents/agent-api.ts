@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db/client";
-import { agentCheckins, agentJobs, agents, type AgentCommand } from "@/server/db/schema";
+import { agentCheckins, agentJobs, agents, users, workspaceMembers, type AgentCommand } from "@/server/db/schema";
 import { rateLimit } from "@/server/rate-limit";
 import { getSetting } from "@/server/settings";
 import { hashAgentToken, logAgentEvent, type AgentRow } from "./core";
@@ -22,6 +22,11 @@ export function agentJson(data: unknown, status = 200): Response {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+/** A personal agent may only serve while its owner is an active user who still belongs to the agent's workspace (instance admins may own agents anywhere). */
+export function ownerMayServe(owner: { status: string; isInstanceAdmin: boolean; roleKey: string | null } | undefined): boolean {
+  return !!owner && owner.status === "active" && (owner.isInstanceAdmin || owner.roleKey !== null);
+}
+
 /**
  * Authenticates an agent request (`Authorization: Bearer asa_…`). Returns the agent row or an error
  * response. Also refreshes `lastSeenAt` so any request keeps the agent online.
@@ -35,6 +40,15 @@ export async function authenticateAgent(req: Request): Promise<{ agent: AgentRow
   if (!agent) {
     if (!rateLimit(`agent-auth:${ip ?? "?"}`, 60, 60_000)) return agentJson({ error: "rate_limited" }, 429);
     return agentJson({ error: "unauthorized", message: "This agent token is not valid (it may have been reinstalled or deleted)." }, 401);
+  }
+  if (agent.userId && !agent.shared) {
+    const [owner] = await db
+      .select({ status: users.status, isInstanceAdmin: users.isInstanceAdmin, roleKey: workspaceMembers.roleKey })
+      .from(users)
+      .leftJoin(workspaceMembers, and(eq(workspaceMembers.userId, users.id), eq(workspaceMembers.workspaceId, agent.workspaceId)))
+      .where(eq(users.id, agent.userId))
+      .limit(1);
+    if (!ownerMayServe(owner)) return agentJson({ error: "unauthorized", message: "The owner of this agent no longer has access to this workspace." }, 401);
   }
   const now = new Date();
   if (!agent.lastSeenAt || now.getTime() - agent.lastSeenAt.getTime() > 3_000) {

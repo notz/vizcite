@@ -11,6 +11,7 @@ import {
   reports,
   reportSchedules,
   users,
+  workspaceMembers,
   type ReportDeliveryResult,
 } from "@/server/db/schema";
 import { ActionError } from "@/server/auth/guards";
@@ -33,6 +34,8 @@ import {
   type ScheduleRangePreset,
 } from "@/features/reports/lib/schedule";
 import type { Permission } from "@/server/auth/permissions";
+import { loadAccessInputs } from "@/server/auth/project-access";
+import { resolveProjectAccess } from "@/server/auth/effective-access";
 import { getAssetForProject, readAsset } from "./assets";
 import { getBrandKit } from "./brand";
 import { loadReportData } from "./data";
@@ -69,6 +72,28 @@ export function schedulePatchPermissions(currentFormat: ScheduleFormat, patch: R
   const keys = Object.keys(patch).filter((k) => patch[k] !== undefined);
   if (keys.length === 1 && keys[0] === "enabled" && patch.enabled === false) return ["reports.manage"];
   return schedulePermissions((patch.format as ScheduleFormat | undefined) ?? currentFormat);
+}
+
+/** Why a scheduled send must not go out for its creator's current access (`held` = null: not an active member); null = fine. */
+export function scheduleSendBlock(held: ReadonlySet<Permission> | null, format: ScheduleFormat): string | null {
+  if (!held) return "its creator is no longer an active member with access to this project";
+  const missing = schedulePermissions(format).filter((p) => !held.has(p));
+  return missing.length ? `its creator no longer has the permissions it needs (${missing.join(", ")})` : null;
+}
+
+/** The creator's effective permissions in the schedule's project right now (same resolver as the UI and API), or null. */
+async function creatorPermissions(createdBy: string | null, project: typeof projects.$inferSelect): Promise<Set<Permission> | null> {
+  if (!createdBy) return null;
+  const [m] = await db
+    .select({ status: users.status, roleKey: workspaceMembers.roleKey })
+    .from(users)
+    .innerJoin(workspaceMembers, and(eq(workspaceMembers.userId, users.id), eq(workspaceMembers.workspaceId, project.workspaceId)))
+    .where(eq(users.id, createdBy))
+    .limit(1);
+  if (!m || m.status !== "active") return null;
+  const inputs = await loadAccessInputs({ userId: createdBy, isInstanceAdmin: false, memberships: [{ workspaceId: project.workspaceId, roleKey: m.roleKey }] });
+  const access = resolveProjectAccess(inputs.get(project.workspaceId)!, project);
+  return access.access ? access.permissions : null;
 }
 
 export type ScheduleRow = typeof reportSchedules.$inferSelect;
@@ -470,6 +495,16 @@ export async function runScheduleSend(payload: ScheduleSendPayload) {
   const { s, r, p } = row;
   if (payload.trigger === "schedule" && !s.enabled) return { skipped: "paused" };
   if (p.archived) return { skipped: "archived" };
+  // Scheduled sends run with the creator's rights as of now: offboarded or demoted creators must not keep emailing links / decks.
+  // (Manual sends were authorised when requested.)
+  if (payload.trigger === "schedule") {
+    const block = scheduleSendBlock(await creatorPermissions(s.createdBy, p), s.format as ScheduleFormat);
+    if (block) {
+      const message = `Paused: ${block}.`;
+      await db.update(reportSchedules).set({ enabled: false, nextRunAt: null, lastStatus: "paused", lastError: message }).where(eq(reportSchedules.id, s.id));
+      return { skipped: "creator_access_lost" };
+    }
+  }
 
   const at = payload.dueAt ? new Date(payload.dueAt) : new Date();
   const range = resolveScheduleRange(s.rangePreset as ScheduleRangePreset, at, s.timezone, r.dateRange);

@@ -1,5 +1,5 @@
 import "server-only";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { agentJobs, agents, type AgentCommand, type AgentJobKind, type AgentRuntimeName } from "@/server/db/schema";
 import { newId } from "@/server/db/schema/_helpers";
@@ -192,4 +192,13 @@ export async function cancelAgentJob(ctx: UserContext, jobId: string): Promise<b
 export async function deleteAgent(agent: AgentRow): Promise<void> {
   await requeueAgentJobs(agent.id, "Agent was deleted");
   await db.delete(agents).where(eq(agents.id, agent.id));
+}
+
+/** Offboarding: deletes the user's own agents (all workspaces, or one). Instance-shared agents are left alone. */
+export async function deleteUserAgents(userId: string, workspaceId?: string): Promise<void> {
+  const owned = await db
+    .select()
+    .from(agents)
+    .where(and(eq(agents.userId, userId), eq(agents.shared, false), workspaceId ? eq(agents.workspaceId, workspaceId) : undefined));
+  for (const agent of owned) await deleteAgent(agent);
 }

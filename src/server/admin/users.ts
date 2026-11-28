@@ -13,6 +13,7 @@ import {
   workspaces,
 } from "@/server/db/schema";
 import { logAudit } from "@/server/audit";
+import { deleteUserAgents } from "@/server/agents/service";
 import { assertAdminsRemain, listActiveSessions, MemberError } from "./members";
 
 type Actor = { id: string; email: string };
@@ -148,6 +149,7 @@ export async function updateAdminUser(
       await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
     }
   });
+  if (patch.status === "disabled") await deleteUserAgents(userId);
   const events: string[] = [];
   if (patch.status && patch.status !== user.status) events.push(patch.status === "disabled" ? "user.disabled" : "user.enabled");
   if (patch.isInstanceAdmin !== undefined && patch.isInstanceAdmin !== user.isInstanceAdmin)

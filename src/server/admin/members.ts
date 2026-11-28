@@ -18,6 +18,7 @@ import { getSetting } from "@/server/settings";
 import { appUrl, sendMail } from "@/server/email";
 import { invitationEmail } from "@/server/email/templates";
 import { logAudit } from "@/server/audit";
+import { deleteUserAgents } from "@/server/agents/service";
 import { rateLimit } from "@/server/rate-limit";
 
 type Actor = { id: string; email: string; name?: string | null };
@@ -94,6 +95,8 @@ export async function removeMember(workspaceId: string, userId: string, actor: A
     await assertOwnerRemains(tx, workspaceId);
     await assertAdminsRemain(tx);
   });
+  // Their local agents would otherwise keep claiming the workspace's pooled jobs.
+  await deleteUserAgents(userId, workspaceId);
   void logAudit("member.removed", { actor, targetType: "user", targetId: userId, workspaceId });
 }
 
