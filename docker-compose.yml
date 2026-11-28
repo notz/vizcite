@@ -11,6 +11,7 @@ services:
       args:
         SOURCE_COMMIT: ${SOURCE_COMMIT:-}
     restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       - DOMAIN=${DOMAIN:-}
       - DATABASE_URL=postgres://vizcite:${POSTGRES_PASSWORD:-vizcite-local-only}@postgres:5432/vizcite

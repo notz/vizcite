@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { db, rawSql } from "@/server/db/client";
 import { jobs } from "@/server/db/schema";
 import { getSetting } from "@/server/settings";
-import { claimJobs, completeJob, failJob, recoverStaleJobs, setJobProgress, type JobRow } from "./queue";
+import { claimJobs, completeJob, failJob, recoverStaleJobs, releaseWorkerJobs, setJobProgress, type JobRow } from "./queue";
 import { getHandlers, getSchedules } from "./define";
 import "./registry";
 
@@ -16,6 +16,17 @@ let stopping = false;
 
 class TimeoutError extends Error {}
 const STOP_GRACE_MS = 30_000;
+const SHUTDOWN_DRAIN_MS = 8_000;
+
+const nonRetryableTypes = () => [...getHandlers()].filter(([, h]) => h.retryable === false).map(([type]) => type);
+const runningCount = () => [...running.values()].reduce((a, b) => a + b, 0);
+
+/** Waits briefly for running jobs, then hands the rest back so the next worker doesn't wait for the stale sweep. */
+async function drainAndRelease() {
+  const deadline = Date.now() + SHUTDOWN_DRAIN_MS;
+  while (runningCount() > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
+  await releaseWorkerJobs(WORKER_ID, nonRetryableTypes()).catch((err) => console.error("[jobs] release on shutdown failed", err));
+}
 
 async function runOne(job: JobRow) {
   const handler = getHandlers().get(job.type);
@@ -129,13 +140,17 @@ function hashName(name: string): number {
 export async function startWorker() {
   if (started) return;
   started = true;
-  await recoverStaleJobs(5 * 60_000).catch(() => {});
-  setInterval(() => void recoverStaleJobs(5 * 60_000).catch(() => {}), 2 * 60_000);
+  await recoverStaleJobs(5 * 60_000, nonRetryableTypes()).catch(() => {});
+  setInterval(() => void recoverStaleJobs(5 * 60_000, nonRetryableTypes()).catch(() => {}), 2 * 60_000);
   startScheduler();
   void loop();
   console.info(`[jobs] worker ${WORKER_ID} started with ${getHandlers().size} handlers`);
   const stop = () => {
     stopping = true;
+    // shortcut: Next's own SIGTERM handler ends with process.exit(); hold that exit until jobs are released. Upgrade to NEXT_MANUAL_SIG_HANDLE if Next stops exiting that way.
+    const exit = process.exit.bind(process);
+    const drained = drainAndRelease();
+    process.exit = ((code?: number) => void drained.then(() => exit(code))) as typeof process.exit;
   };
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
