@@ -1,7 +1,7 @@
 import "server-only";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { MCP_TOOLS, getTool } from "@/server/mcp/tools";
+import { MCP_TOOLS, getTool, isChatBlockedTool } from "@/server/mcp/tools";
 import type { McpTool, McpToolContext } from "@/server/mcp/types";
 import type { ApiPrincipal } from "@/server/api/auth";
 import { toApiError } from "@/server/api/error-map";
@@ -17,6 +17,7 @@ import { env } from "@/server/env";
 
 /** Tools that make no sense inside a project-scoped chat. */
 const EXCLUDED_TOOLS = new Set(["list_projects", "create_project"]);
+const excluded = (name: string) => EXCLUDED_TOOLS.has(name) || isChatBlockedTool(name);
 
 export type ChatActor = {
   user: { id: string; email: string; name: string | null };
@@ -94,7 +95,7 @@ function modelSchema(tool: McpTool): Record<string, unknown> {
 export function chatToolSpecs(principal: ApiPrincipal): ChatToolSpec[] {
   return MCP_TOOLS.filter(
     (t) =>
-      !EXCLUDED_TOOLS.has(t.name) &&
+      !excluded(t.name) &&
       principal.scopes.has(t.scope) &&
       (!t.spend || principal.scopes.has("spend")) &&
       mayUse(principal, t),
@@ -109,7 +110,7 @@ export function chatToolSpecs(principal: ApiPrincipal): ChatToolSpec[] {
 
 /** Tools hidden from this user because their role lacks a permission (explained in the system prompt). */
 export function lockedTools(principal: ApiPrincipal): { name: string; permission: string }[] {
-  return MCP_TOOLS.filter((t) => !EXCLUDED_TOOLS.has(t.name) && t.permission && !mayUse(principal, t)).map((t) => ({
+  return MCP_TOOLS.filter((t) => !excluded(t.name) && t.permission && !mayUse(principal, t)).map((t) => ({
     name: t.name,
     permission: t.permission!,
   }));
@@ -152,7 +153,7 @@ function errorOutcome(message: string): ChatToolOutcome {
  */
 export async function executeChatTool(principal: ApiPrincipal, projectId: string, name: string, rawArgs: unknown): Promise<ChatToolOutcome> {
   const tool = getTool(name);
-  if (!tool || EXCLUDED_TOOLS.has(name)) return errorOutcome(`Unknown tool: ${name}`);
+  if (!tool || excluded(name)) return errorOutcome(`Unknown tool: ${name}`);
   if (!principal.scopes.has(tool.scope)) return errorOutcome(`This chat cannot use ${name} (requires the "${tool.scope}" scope).`);
   if (tool.spend && !principal.scopes.has("spend")) return errorOutcome(`This chat cannot use ${name} (it incurs cost).`);
   if (!mayUse(principal, tool)) {

@@ -62,6 +62,20 @@ describe("MCP protocol", () => {
     expect(r.isError).toBe(true);
     expect(r.content[0]!.text).toMatch(/write/);
   });
+  it("keeps share, schedule and delete tools away from the in-app chat's session key", async () => {
+    const all = new Set(["read", "write", "spend", "export"]);
+    const listed = toolDescriptors(all, true).map((t) => t.name);
+    expect(listed).toContain("get_visibility_metrics");
+    for (const n of ["schedule_report", "share_report", "save_report_template", "delete_report", "delete_report_template", "delete_site_audit"]) {
+      expect(listed, n).not.toContain(n);
+      expect(toolDescriptors(all).map((t) => t.name), n).toContain(n);
+    }
+    const session = { ...ctx, principal: { ...principal, kind: "session", scopes: all } as ApiPrincipal };
+    const res = await handleMcpBody(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "tools/call", params: { name: "share_report", arguments: {} } }), session, "Vizcite");
+    const r = (res.body as { result: { isError: boolean; content: { text: string }[] } }).result;
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toMatch(/not available from the in-app chat/);
+  });
   it("publishes object input schemas for every tool", () => {
     for (const t of toolDescriptors(new Set(["read", "write", "spend", "export"]))) {
       expect(t.inputSchema.type).toBe("object");
