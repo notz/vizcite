@@ -186,6 +186,25 @@ describe("connector converters", () => {
     expect(unzipEntry(zip, "missing.xml")).toBeNull();
     expect(() => unzipEntry(Buffer.from("not a zip at all, definitely not"), "x")).toThrow();
   });
+
+  it("extracts DOCX fields, tabs, breaks and table cells", () => {
+    const xml =
+      '<w:p><w:r><w:t>Price</w:t></w:r><w:r><w:instrText xml:space="preserve"> HYPERLINK "x" </w:instrText></w:r><w:r><w:tab/><w:t>10</w:t><w:br/><w:t>EUR</w:t></w:r></w:p>' +
+      "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+    expect(docxXmlToText(xml)).toBe("Price\t10\nEUR\n\nA\n\n| B\n\n|");
+  });
+
+  it("rejects DOCX XML above 10 MB inflated", () => {
+    const zip = makeZip("word/document.xml", Buffer.alloc(11 * 1024 * 1024, "a"));
+    expect(() => unzipEntry(zip, "word/document.xml")).toThrow(/too large/);
+  });
+
+  it.each([["<w:instrText"], ["<w:t>"], ["<w:t "]])("parses %s openings without a closing tag in linear time", (opening) => {
+    const xml = `<w:p><w:r><w:t>kept</w:t></w:r>${opening.repeat(200_000)}</w:p>`;
+    const start = Date.now();
+    expect(docxXmlToText(xml)).toContain("kept");
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
 });
 
 /** Minimal single-entry deflate ZIP writer for the DOCX test. */
