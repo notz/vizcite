@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { COLLECT_MAX_BYTES, handleCollect } from "@/server/attribution/collect";
-import { proxiedClientIp, readBodyLimited } from "@/server/attribution/http";
+import { readBodyLimited } from "@/server/attribution/http";
+import { clientIp } from "@/server/http/request";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   if (declared > COLLECT_MAX_BYTES) return Response.json({ error: "Payload too large" }, { status: 413, headers: CORS_HEADERS });
   const read = await readBodyLimited(req, COLLECT_MAX_BYTES);
   if (!read.ok) return Response.json({ error: "Payload too large" }, { status: 413, headers: CORS_HEADERS });
-  const result = await handleCollect({ body: read.text, ip: proxiedClientIp(req.headers), origin: req.headers.get("origin") });
+  const result = await handleCollect({ body: read.text, ip: await clientIp(req.headers), origin: req.headers.get("origin") });
   if (result.status === 204) return new Response(null, { status: 204, headers: CORS_HEADERS });
   return Response.json({ error: result.error }, { status: result.status, headers: CORS_HEADERS });
 }

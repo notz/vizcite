@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { processWebhook, WEBHOOK_MAX_BYTES } from "@/server/attribution/webhook";
-import { proxiedClientIp, readBodyLimited } from "@/server/attribution/http";
+import { readBodyLimited } from "@/server/attribution/http";
+import { clientIp } from "@/server/http/request";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/attribution
     formBody,
     contentType,
     headers: req.headers,
-    ip: proxiedClientIp(req.headers),
+    ip: await clientIp(req.headers),
   });
   return Response.json(result.body, { status: result.status, headers: { "Cache-Control": "no-store" } });
 }

@@ -1,6 +1,7 @@
 # Local convenience: `docker compose up` merges this file automatically and publishes the app on
-# http://localhost:3000. The override is only for local use.
+# http://localhost:3000. The override is only for local use. It binds to loopback so the app is never reachable
+# without a reverse proxy: the app trusts the proxy-set X-Real-Ip for rate limits, so the proxy must overwrite it.
 services:
   app:
     ports:
-      - "${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${APP_PORT:-3000}:3000"

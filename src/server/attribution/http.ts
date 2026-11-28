@@ -22,15 +22,3 @@ export async function readBodyLimited(req: Request, maxBytes: number): Promise<{
   }
   return { ok: true, text: new TextDecoder().decode(buf) };
 }
-
-/**
- * Client IP as set by the reverse proxy: X-Real-Ip (Traefik / nginx overwrite it), else the right-most
- * X-Forwarded-For hop (appended by the proxy, so not client-controlled), else Cloudflare's header.
- */
-export function proxiedClientIp(headers: Headers): string | null {
-  const real = headers.get("x-real-ip");
-  if (real) return real.trim();
-  const fwd = headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",").pop()!.trim() || null;
-  return headers.get("cf-connecting-ip");
-}
