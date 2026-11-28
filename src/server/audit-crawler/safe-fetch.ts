@@ -1,7 +1,7 @@
 /**
  * SSRF-safe HTTP client for crawler / crawlability fetches.
  *
- * - Every connection goes through a custom DNS `lookup` that resolves the hostname and rejects
+ * - Every connection goes through the shared DNS `lookup` (optimize/net) that resolves the hostname and rejects
  *   the connection when ANY resolved address is private / loopback / link-local / metadata /
  *   multicast / reserved. Because the check happens inside the connector, the address we validate
  *   is exactly the address we connect to (no DNS-rebinding window), and it applies to every
@@ -9,44 +9,16 @@
  * - IP-literal hosts skip DNS, so they are validated up front with the synchronous policy.
  * - Bodies are read with a byte cap.
  */
-import dns from "node:dns";
-import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from "undici";
-import { CrawlTargetBlockedError, isCrawlableUrl, isPrivateAddress } from "./url-policy";
-
-type LookupAddress = { address: string; family: number };
-type LookupCallback = (err: NodeJS.ErrnoException | null, address?: string | LookupAddress[], family?: number) => void;
-
-function safeLookup(hostname: string, options: dns.LookupOptions, callback: LookupCallback) {
-  dns.lookup(hostname, { all: true, family: options.family ?? 0, hints: options.hints }, (err, addresses) => {
-    if (err) return callback(err);
-    const list = (addresses as LookupAddress[]) ?? [];
-    if (!list.length) return callback(Object.assign(new Error(`No addresses for ${hostname}`), { code: "ENOTFOUND" }));
-    const blocked = list.find((a) => isPrivateAddress(a.address));
-    if (blocked) {
-      const e = new CrawlTargetBlockedError(`Blocked: ${hostname} resolves to a private or internal address.`) as unknown as NodeJS.ErrnoException;
-      e.code = "CRAWL_TARGET_BLOCKED";
-      return callback(e);
-    }
-    if (options.all) return callback(null, list);
-    const first = list[0]!;
-    return callback(null, first.address, first.family);
-  });
-}
+import { fetch as undiciFetch, type Agent, type Response as UndiciResponse } from "undici";
+import { createSafeAgent, UnsafeUrlError } from "@/server/optimize/net";
+import { CrawlTargetBlockedError, isCrawlableUrl } from "./url-policy";
 
 declare global {
   var __vizciteSafeAgent: Agent | undefined;
 }
 
 function agent(): Agent {
-  if (!globalThis.__vizciteSafeAgent) {
-    globalThis.__vizciteSafeAgent = new Agent({
-      connect: { lookup: safeLookup as never, timeout: 10_000 },
-      connections: 64,
-      keepAliveTimeout: 10_000,
-      headersTimeout: 30_000,
-      bodyTimeout: 30_000,
-    });
-  }
+  globalThis.__vizciteSafeAgent ??= createSafeAgent({ connections: 64, keepAliveTimeout: 10_000, headersTimeout: 30_000, bodyTimeout: 30_000 });
   return globalThis.__vizciteSafeAgent;
 }
 
@@ -73,8 +45,7 @@ export async function safeFetch(url: string, init: SafeFetchInit = {}): Promise<
       dispatcher: agent(),
     });
   } catch (err) {
-    const cause = (err as { cause?: { code?: string } })?.cause;
-    if (cause?.code === "CRAWL_TARGET_BLOCKED") throw new CrawlTargetBlockedError();
+    if ((err as { cause?: unknown })?.cause instanceof UnsafeUrlError) throw new CrawlTargetBlockedError();
     throw err;
   }
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import dns from "node:dns";
 import net from "node:net";
-import { isPrivateIp, parsePublicUrl, privateAllowlist, UnsafeUrlError } from "../optimize/net";
+import { isBlockedIp, parsePublicUrl, privateAllowlist, UnsafeUrlError } from "../optimize/net";
 
 export { UnsafeUrlError };
 
@@ -41,7 +41,7 @@ export async function assertPublicResolution(rawUrl: string, allowlist: readonly
   if (allowlist.map((h) => h.toLowerCase()).includes(url.hostname.toLowerCase())) return;
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw new UnsafeUrlError("Private network addresses are not allowed.");
+    if (isBlockedIp(host)) throw new UnsafeUrlError("Private network addresses are not allowed.");
     return;
   }
   let addresses: dns.LookupAddress[];
@@ -50,7 +50,7 @@ export async function assertPublicResolution(rawUrl: string, allowlist: readonly
   } catch {
     throw new UnsafeUrlError(`Could not resolve ${host}. Check the URL.`);
   }
-  if (!addresses.length || addresses.some((a) => isPrivateIp(a.address))) {
+  if (!addresses.length || addresses.some((a) => isBlockedIp(a.address))) {
     throw new UnsafeUrlError(`${host} resolves to a private network address. Ask an instance admin to allow it under Admin → Authentication → “Internal hosts allowed for integrations”.`);
   }
 }

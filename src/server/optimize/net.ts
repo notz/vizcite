@@ -33,37 +33,72 @@ const V4_BLOCKS: Array<[string, number]> = [
   ["240.0.0.0", 4],
 ];
 
-export function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const n = ipv4ToInt(ip);
+/** Expands a (valid) IPv6 literal into 8 hextets; embedded dotted IPv4 and zone ids are handled. */
+function expandIpv6(ip: string): number[] | null {
+  let host = ip.split("%", 1)[0]!;
+  const tail = host.slice(host.lastIndexOf(":") + 1);
+  if (tail.includes(".")) {
+    const v4 = tail.split(".").map(Number);
+    host = `${host.slice(0, host.lastIndexOf(":") + 1)}${((v4[0]! << 8) | v4[1]!).toString(16)}:${((v4[2]! << 8) | v4[3]!).toString(16)}`;
+  }
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const rest = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - rest.length;
+  if (halves.length === 1 ? missing !== 0 : missing < 1) return null;
+  const groups = [...head, ...Array.from({ length: halves.length === 2 ? missing : 0 }, () => "0"), ...rest];
+  const out = groups.map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
+  return out.some(Number.isNaN) ? null : out;
+}
+
+const hextetsToIpv4 = (h: number[], i: number) => `${h[i]! >> 8}.${h[i]! & 255}.${h[i + 1]! >> 8}.${h[i + 1]! & 255}`;
+
+/**
+ * True when the address must never be contacted from the server. The ONE blocklist every outbound
+ * fetch in the app uses (optimize, knowledge, tracking, audit crawler, integrations, webhooks).
+ * Anything that is not a parseable IP literal is blocked (fail closed).
+ */
+export function isBlockedIp(ip: string): boolean {
+  const lower = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (net.isIPv4(lower)) {
+    const n = ipv4ToInt(lower);
     return V4_BLOCKS.some(([base, bits]) => {
-      const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+      const mask = (~0 << (32 - bits)) >>> 0;
       return (n & mask) === (ipv4ToInt(base) & mask);
     });
   }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase().replace(/^\[|\]$/g, "");
-    if (lower === "::" || lower === "::1") return true;
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateIp(mapped[1]!);
-    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(lower)) return true;
-    const first = parseInt(lower.split(":")[0] || "0", 16);
-    if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
-    if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link local
-    if ((first & 0xff00) === 0xff00) return true; // multicast
-    if (lower.startsWith("64:ff9b:")) return true; // NAT64
-    if (lower.startsWith("2001:db8:") || lower.startsWith("2001:0db8:")) return true; // docs
-    if (lower.startsWith("100::") || lower.startsWith("0100:")) return true; // discard
-    return false;
-  }
-  return true;
+  const h = net.isIPv6(lower) ? expandIpv6(lower) : null;
+  if (!h) return true;
+  const zeroUntil = (n: number) => h.slice(0, n).every((x) => x === 0);
+  // IPv4-compatible (::a.b.c.d, incl. :: and ::1), IPv4-mapped (::ffff:a.b.c.d) and IPv4-translated (::ffff:0:a.b.c.d)
+  if (zeroUntil(6) || (zeroUntil(5) && h[5] === 0xffff) || (zeroUntil(4) && h[4] === 0xffff && h[5] === 0)) return isBlockedIp(hextetsToIpv4(h, 6));
+  const first = h[0]!;
+  if (first === 0x64 && h[1] === 0xff9b) return true; // NAT64 64:ff9b::/32 (incl. local-use /48): blocked entirely
+  if (first === 0x2002) return isBlockedIp(hextetsToIpv4(h, 1)); // 6to4 embeds the IPv4 in hextets 1-2
+  if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link local
+  if ((first & 0xffc0) === 0xfec0) return true; // fec0::/10 site local (deprecated)
+  if ((first & 0xff00) === 0xff00) return true; // multicast
+  if (first === 0x2001 && h[1] === 0x0db8) return true; // documentation
+  if (first === 0x100 && h[1] === 0) return true; // 100::/64 discard (+ rest of 100::/32)
+  return false;
 }
 
-/** Ports reachable without an explicit admin allowlist entry ("" = scheme default). */
-export const ALLOWED_PORTS = new Set(["", "80", "443", "8080", "8443"]);
+/** Names that resolve to the local machine or internal network (checked before any DNS lookup). */
+export function isLocalHostname(host: string): boolean {
+  const h = host.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  return !h || h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal");
+}
+
+/** Which explicit ports a caller may reach (a URL without a port always uses the scheme default). */
+export type PortPolicy = { allows: (port: number) => boolean; hint: string };
+
+/** Default for page fetches, webhooks and integrations: web ports only, unless an admin allowlist entry applies. */
+const WEB_PORTS: PortPolicy = { allows: (p) => [80, 443, 8080, 8443].includes(p), hint: "use 80, 443, 8080 or 8443" };
 
 /** Validates scheme/host/port of a user-supplied URL (does not resolve DNS). */
-export function parsePublicUrl(raw: string): URL {
+export function parsePublicUrl(raw: string, ports: PortPolicy = WEB_PORTS): URL {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -73,10 +108,9 @@ export function parsePublicUrl(raw: string): URL {
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new UnsafeUrlError("Only http(s) URLs are allowed.");
   if (url.username || url.password) throw new UnsafeUrlError("URLs with credentials are not allowed.");
   const host = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
-    throw new UnsafeUrlError("Local addresses are not allowed.");
-  if (net.isIP(host) && isPrivateIp(host)) throw new UnsafeUrlError("Private network addresses are not allowed.");
-  if (!ALLOWED_PORTS.has(url.port)) throw new UnsafeUrlError(`Port ${url.port} is not allowed (use 80, 443, 8080 or 8443).`);
+  if (isLocalHostname(host)) throw new UnsafeUrlError("Local addresses are not allowed.");
+  if (net.isIP(host) && isBlockedIp(host)) throw new UnsafeUrlError("Private network addresses are not allowed.");
+  if (url.port && !ports.allows(Number(url.port))) throw new UnsafeUrlError(`Port ${url.port} is not allowed (${ports.hint}).`);
   return url;
 }
 
@@ -90,11 +124,12 @@ export function headersForHop(headers: Record<string, string>, sameOrigin: boole
 
 type LookupCb = (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void;
 
-function safeLookup(hostname: string, options: dns.LookupOptions, callback: LookupCb) {
+/** DNS lookup for undici's connector: rejects when ANY answer is blocked, so the address validated is the one connected to. */
+export function safeLookup(hostname: string, options: dns.LookupOptions, callback: LookupCb) {
   dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err, "", 0);
     const list = addresses as dns.LookupAddress[];
-    const bad = list.find((a) => isPrivateIp(a.address));
+    const bad = list.find((a) => isBlockedIp(a.address));
     if (!list.length || bad) {
       const e = new UnsafeUrlError(`Blocked request to a private address (${hostname}).`) as unknown as NodeJS.ErrnoException;
       e.code = "EBLOCKED";
@@ -105,13 +140,15 @@ function safeLookup(hostname: string, options: dns.LookupOptions, callback: Look
   });
 }
 
+/** An undici Agent whose every connection goes through `safeLookup` (SSRF-safe, no DNS-rebinding window). */
+export function createSafeAgent(opts: { connectTimeout?: number; headersTimeout?: number; bodyTimeout?: number; connections?: number; keepAliveTimeout?: number } = {}): Agent {
+  const { connectTimeout = 10_000, ...rest } = opts;
+  return new Agent({ ...rest, connect: { lookup: safeLookup as unknown as typeof dns.lookup, timeout: connectTimeout } });
+}
+
 let agent: Agent | null = null;
-function getAgent() {
-  agent ??= new Agent({
-    connect: { lookup: safeLookup as unknown as typeof dns.lookup, timeout: 10_000 },
-    headersTimeout: 30_000,
-    bodyTimeout: 60_000,
-  });
+export function getSafeAgent() {
+  agent ??= createSafeAgent({ headersTimeout: 30_000, bodyTimeout: 60_000 });
   return agent;
 }
 
@@ -184,7 +221,7 @@ export async function safeFetch(rawUrl: string, init: SafeFetchInit = {}): Promi
       headers: reqHeaders,
       body: body as UndiciRequestInit["body"],
       redirect: "manual",
-      dispatcher: isAllowed(url) ? (lanAgent ??= new Agent({ headersTimeout: 30_000, bodyTimeout: 60_000 })) : getAgent(),
+      dispatcher: isAllowed(url) ? (lanAgent ??= new Agent({ headersTimeout: 30_000, bodyTimeout: 60_000 })) : getSafeAgent(),
       signal: AbortSignal.timeout(init.timeoutMs ?? 20_000),
     }).catch((err: unknown) => {
       const cause = (err as { cause?: unknown })?.cause;
