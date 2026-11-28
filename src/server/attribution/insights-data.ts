@@ -4,6 +4,7 @@ import { db } from "@/server/db/client";
 import { attributionConversions, trafficRows } from "@/server/db/schema";
 import { getTrafficSources } from "@/server/analytics/traffic/queries";
 import { getDailySeries } from "@/server/ai/metrics";
+import { countedConversion } from "./ingest";
 import { resolveRange } from "@/features/ai-tracking/period";
 import {
   computeHiddenAiRevenue,
@@ -54,6 +55,7 @@ export async function loadAttributionInsights(input: {
     eq(attributionConversions.projectId, projectId),
     gte(attributionConversions.occurredAt, from),
     lte(attributionConversions.occurredAt, to),
+    countedConversion,
   );
   const [[orders], analytics, visibility] = await Promise.all([
     db

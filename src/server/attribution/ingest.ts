@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, getTableColumns, gte, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, gte, inArray, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { attributionConversions, attributionResponses } from "@/server/db/schema";
 import { normalizeChannel, isAiDetailId } from "./channels";
@@ -255,6 +255,14 @@ export type IngestConversionResult = { conversion: ConversionRow; created: boole
 
 /** Sources reported by browsers with the public snippet key (spoofable) — they never overwrite verified data. */
 export const UNTRUSTED_CONVERSION_SOURCES: ConversionSourceType[] = ["snippet_ga", "snippet_meta", "snippet_api", "shopify"];
+
+/**
+ * Purchases from spoofable sources without a transaction id are plain INSERTs: nothing dedupes them and a
+ * caller with the public key can create them at will. Money totals and order counts leave them out.
+ */
+export const countedConversion = not(
+  and(eq(attributionConversions.kind, "purchase"), inArray(attributionConversions.source, UNTRUSTED_CONVERSION_SOURCES), isNull(attributionConversions.transactionId))!,
+);
 
 export async function ingestConversion(projectId: string, input: ConversionInput, source: ConversionSourceType): Promise<IngestConversionResult> {
   const trusted = !UNTRUSTED_CONVERSION_SOURCES.includes(source);
