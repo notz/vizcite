@@ -13,7 +13,7 @@ export async function GET(_req: NextRequest, ctx: RouteContext<"/share/r/[token]
   if (!asset) return new Response("Not found", { status: 404 });
   try {
     const data = await readAsset(asset);
-    const res = assetResponse(asset, data, "public, max-age=300");
+    const res = assetResponse(asset, data, r.sharePasswordHash ? "private, no-store" : "public, max-age=300");
     res.headers.set("X-Robots-Tag", "noindex, nofollow");
     return res;
   } catch {
