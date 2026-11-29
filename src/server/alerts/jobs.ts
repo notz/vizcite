@@ -5,7 +5,7 @@ import { db } from "@/server/db/client";
 import { alertEvents, alertRules, projects } from "@/server/db/schema";
 import { defineJob, defineSchedule } from "@/server/jobs/define";
 import { enqueueJob } from "@/server/jobs/queue";
-import { ALERT_DELIVER_JOB, runAlertDelivery } from "./deliver";
+import { ALERT_DELIVER_JOB, redeliverStaleEvents, runAlertDelivery } from "./deliver";
 import { evaluateProject } from "./evaluate";
 
 export const EVALUATE_JOB = "alerts.evaluate.project";
@@ -52,6 +52,16 @@ defineSchedule({
       .innerJoin(projects, eq(projects.id, alertRules.projectId))
       .where(and(eq(alertRules.active, true), eq(projects.archived, false)));
     for (const r of rows) await enqueueAlertEvaluation(r.projectId);
+  },
+});
+
+/** Every 15 minutes: re-deliver events that were committed but never delivered (crash between commit and delivery). */
+defineSchedule({
+  name: "alerts.redeliver",
+  cron: "*/15 * * * *",
+  async tick() {
+    const n = await redeliverStaleEvents();
+    if (n) console.warn(`[alerts] re-delivered ${n} alert event(s) that had no delivery record`);
   },
 });
 
