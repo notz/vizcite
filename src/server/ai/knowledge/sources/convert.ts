@@ -161,23 +161,49 @@ export function decodeXmlEntities(s: string): string {
     .replace(/&amp;/g, "&");
 }
 
+/** Drops `<w:instrText>` blocks. indexOf scan instead of a lazy regex: an unterminated tag stops the scan (rest is kept) instead of rescanning to the end per opening. */
+function stripInstrText(xml: string): string {
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const open = xml.indexOf("<w:instrText", pos);
+    const close = open < 0 ? -1 : xml.indexOf("</w:instrText>", open);
+    if (close < 0) break;
+    out += xml.slice(pos, open);
+    pos = close + "</w:instrText>".length;
+  }
+  return out + xml.slice(pos);
+}
+
+/** Concatenates `<w:t>` contents, tabs, newlines and " | " cell separators in order; stops at an unterminated `<w:t>`. Linear time. */
+function paragraphText(s: string): string {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (c === "\t" || c === "\n") out += c;
+    else if (c === " " && s.startsWith(" | ", i)) {
+      out += " | ";
+      i += 2;
+    } else if (c === "<" && s.startsWith("<w:t", i) && (s[i + 4] === ">" || /\s/.test(s[i + 4] ?? ""))) {
+      const open = s.indexOf(">", i + 4);
+      const close = open < 0 ? -1 : s.indexOf("</w:t>", open + 1);
+      if (close < 0) break;
+      out += s.slice(open + 1, close);
+      i = close + "</w:t>".length - 1;
+    }
+  }
+  return out;
+}
+
 /** WordprocessingML (word/document.xml) → text; heading styles become markdown headings, tables pipe rows. */
 export function docxXmlToText(xml: string): string {
-  const body = xml.replace(/<w:instrText[\s\S]*?<\/w:instrText>/g, "");
+  const body = stripInstrText(xml);
   const out: string[] = [];
   const paragraphs = body.split(/<\/w:p>/);
   for (const p of paragraphs) {
     const style = p.match(/<w:pStyle\s+w:val="([^"]+)"/)?.[1] ?? "";
     const level = /^(heading|berschrift|titre|titulo|kop)\s*(\d)/i.exec(style.replace(/^Ü/, ""))?.[2] ?? (/^(title|titel)$/i.test(style) ? "1" : null);
-    const text = decodeXmlEntities(
-      p
-        .replace(/<w:tab\/>/g, "\t")
-        .replace(/<w:(br|cr)\/>/g, "\n")
-        .replace(/<\/w:tc>/g, " | ")
-        .match(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>|\t|\n| \| /g)
-        ?.map((m) => (m.startsWith("<w:t") ? m.replace(/<w:t(?:\s[^>]*)?>/, "").replace(/<\/w:t>$/, "") : m))
-        .join("") ?? "",
-    ).trim();
+    const text = decodeXmlEntities(paragraphText(p.replace(/<w:tab\/>/g, "\t").replace(/<w:(br|cr)\/>/g, "\n").replace(/<\/w:tc>/g, " | "))).trim();
     if (!text) continue;
     const isList = /<w:numPr>/.test(p);
     out.push(level ? `${"#".repeat(Math.min(6, Number(level)))} ${text}` : isList ? `- ${text}` : text);
@@ -185,7 +211,7 @@ export function docxXmlToText(xml: string): string {
   return out.join("\n\n");
 }
 
-const MAX_ENTRY_BYTES = 60 * 1024 * 1024;
+const MAX_ENTRY_BYTES = 10 * 1024 * 1024;
 
 /** Reads one file from a ZIP archive (stored or deflated), bounded against zip bombs. Returns null when absent. */
 export function unzipEntry(zip: Buffer, name: string): Buffer | null {
