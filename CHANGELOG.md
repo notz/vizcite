@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.4.1](https://github.com/notz/vizcite/compare/v0.4.0...v0.4.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin:** prune audits, usage events and notifications ([#40](https://github.com/notz/vizcite/issues/40)) ([52e6a2d](https://github.com/notz/vizcite/commit/52e6a2d134c7902bd1c7a522e6598653f120719b))
+* **admin:** revoke agent tokens and pause report schedules when a member leaves ([#34](https://github.com/notz/vizcite/issues/34)) ([f5cfad3](https://github.com/notz/vizcite/commit/f5cfad332a1628efa8e18223b216aee037932a99))
+* **ai:** record LLM spend per billed response and enforce budget on API engines ([#36](https://github.com/notz/vizcite/issues/36)) ([e9bda9d](https://github.com/notz/vizcite/commit/e9bda9d67a832a91be669c6dd0f7445d9f13803d))
+* **ai:** set total_tasks before tracking jobs can finish ([#32](https://github.com/notz/vizcite/issues/32)) ([8115985](https://github.com/notz/vizcite/commit/8115985241f037728a1f844502e4ed7a01eada86))
+* **attribution:** keep identical rows when importing survey CSVs ([#35](https://github.com/notz/vizcite/issues/35)) ([398cc58](https://github.com/notz/vizcite/commit/398cc585a9cb7fa57574d250f90dceb9cf13177b))
+* **attribution:** stop anonymous snippet conversions from inflating revenue ([#28](https://github.com/notz/vizcite/issues/28)) ([8cf439a](https://github.com/notz/vizcite/commit/8cf439a61c83c3e1c2c0f741bc412beb03e6fe46))
+* bound the cost of share views and the in-memory rate limiter ([#31](https://github.com/notz/vizcite/issues/31)) ([5fa591b](https://github.com/notz/vizcite/commit/5fa591b9f27a27c330594f9d61f9459fb75ba6d5))
+* **chat:** keep share, schedule and delete tools out of in-app chat ([#27](https://github.com/notz/vizcite/issues/27)) ([b9bb319](https://github.com/notz/vizcite/commit/b9bb319279ba2a0441a7dacd01592c9ed7aef1a5))
+* **deps:** bump the minor-and-patch group across 1 directory with 14 updates ([#45](https://github.com/notz/vizcite/issues/45)) ([be03d6d](https://github.com/notz/vizcite/commit/be03d6de65c87e2792e3b0a9fa5350e563dafeb5))
+* do not publish the app port on all interfaces and use the proxy-aware client IP ([#37](https://github.com/notz/vizcite/issues/37)) ([4b5639a](https://github.com/notz/vizcite/commit/4b5639a7ee6b035ad9a9169f694c4a5908517159))
+* **export:** keep numbers numeric in CSV exports ([#39](https://github.com/notz/vizcite/issues/39)) ([fb522e0](https://github.com/notz/vizcite/commit/fb522e01d8a8a6bcbcf832475a360d8cf207e8da))
+* **jobs:** drain and release running jobs on shutdown ([#29](https://github.com/notz/vizcite/issues/29)) ([9240f90](https://github.com/notz/vizcite/commit/9240f90f0dad90985e7894e67601440ac941a6a1))
+* **knowledge:** parse DOCX XML in linear time ([#44](https://github.com/notz/vizcite/issues/44)) ([61c23f4](https://github.com/notz/vizcite/commit/61c23f48517ae5fe81aa60824cc40675b4c394b6))
+* recover stuck report deliveries and uploads, and retry lost alert deliveries ([#43](https://github.com/notz/vizcite/issues/43)) ([681f6eb](https://github.com/notz/vizcite/commit/681f6ebda8df85b8da0337aeb0162b9b7e0c7455))
+* **reports:** compute report KPIs with the tracker's definitions ([#33](https://github.com/notz/vizcite/issues/33)) ([6fd3ba2](https://github.com/notz/vizcite/commit/6fd3ba2f0e99535669098337d173a94d29ef260f))
+* **reports:** end rolling periods at the last day with complete data ([#25](https://github.com/notz/vizcite/issues/25)) ([61c9b3a](https://github.com/notz/vizcite/commit/61c9b3a7ef89fde533ea774114a3363841b58d9c))
+* **reports:** honour password and disabled state on share links ([#38](https://github.com/notz/vizcite/issues/38)) ([ea56c17](https://github.com/notz/vizcite/commit/ea56c171af6edcc5955d3b22cfa0c88b6150f53e))
+* **seo:** re-run a failed rank check when its job is retried by hand ([#48](https://github.com/notz/vizcite/issues/48)) ([bb8d0dc](https://github.com/notz/vizcite/commit/bb8d0dcc1904e69266d088250e476febf6728d77))
+* **settings:** never overwrite secrets that failed to decrypt ([#26](https://github.com/notz/vizcite/issues/26)) ([b727eba](https://github.com/notz/vizcite/commit/b727ebae38c111d42d14516146a532bc6eb9b985))
+* **website:** serve installer at vizcite.com/install.sh and fix broken links ([cf41fcd](https://github.com/notz/vizcite/commit/cf41fcd04c48764a172fdbac525dd489d5df3a2d))
+
+
+### Refactoring
+
+* **security:** share one SSRF guard instead of five diverging copies ([#42](https://github.com/notz/vizcite/issues/42)) ([0172a16](https://github.com/notz/vizcite/commit/0172a16e322cfb6e20af344fab95b6ff1939ea8e))
+
+
+### Documentation
+
+* website and readme integrations ([#22](https://github.com/notz/vizcite/issues/22)) ([ce28ead](https://github.com/notz/vizcite/commit/ce28ead472ceeb053d8273a3f91e2c7b34c9215a))
+
 ## [0.4.0](https://github.com/notz/vizcite/compare/v0.3.0...v0.4.0) (2026-11-26)
 
 
