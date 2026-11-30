@@ -20,6 +20,8 @@ export type JobHandler<P = Record<string, unknown>> = {
   /** When false, failures are never retried (e.g. billed external calls). */
   retryable?: boolean;
   run: (payload: P, ctx: JobContext) => Promise<unknown>;
+  /** Runs before a manual retry of a failed job (e.g. to reset state `run` would skip); return false to refuse the retry. */
+  onRetry?: (payload: P) => Promise<boolean | void>;
 };
 
 export type Schedule = {
