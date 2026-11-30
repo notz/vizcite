@@ -2,6 +2,8 @@ import "server-only";
 import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { jobs, projects } from "@/server/db/schema";
+import "@/server/jobs/registry";
+import { getHandlers } from "@/server/jobs/define";
 
 export const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -175,6 +177,9 @@ export async function getJobDetail(id: string): Promise<JobDetail | null> {
 
 /** Re-queues a failed/cancelled job (attempts reset, runs immediately). Returns false if not retryable. */
 export async function retryJob(id: string): Promise<boolean> {
+  const [job] = await db.select({ type: jobs.type, status: jobs.status, payload: jobs.payload }).from(jobs).where(eq(jobs.id, id)).limit(1);
+  const onRetry = job?.status === "failed" ? getHandlers().get(job.type)?.onRetry : undefined;
+  if (onRetry && (await onRetry(job.payload as never)) === false) return false;
   const rows = await db
     .update(jobs)
     .set({

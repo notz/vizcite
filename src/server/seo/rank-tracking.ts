@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db/client";
-import { jobs, seoRankConfigs, seoRankKeywords, seoRankRuns, seoRankSnapshots } from "@/server/db/schema";
+import { jobs, seoRankConfigs, seoRankKeywords, seoRankRuns, seoRankSnapshots, seoRankTasks } from "@/server/db/schema";
 import { enqueueJob } from "@/server/jobs/queue";
 import { resolveEnrichmentProvider } from "@/server/enrichment";
 import { assertCanRun, SeoError, type SeoContext } from "./context";
@@ -358,6 +358,30 @@ export async function failRunIfActive(runId: string, reason: string) {
     .update(seoRankRuns)
     .set({ status: "failed", errorMessage: reason, completedAt: new Date() })
     .where(and(eq(seoRankRuns.id, runId), inArray(seoRankRuns.status, ["pending", "running"])));
+}
+
+/**
+ * Manual job retry: resets a failed run so `executeRankCheck` runs it again instead of skipping it.
+ * Partial snapshots/tasks are dropped (a rerun starts from "prepare"); cost is kept. Returns false when another
+ * run of the config is active (partial unique index) or the run is not failed.
+ */
+export async function reviveFailedRankRun(runId: string): Promise<boolean> {
+  try {
+    return await db.transaction(async (tx) => {
+      const rows = await tx
+        .update(seoRankRuns)
+        .set({ status: "pending", phase: "prepare", collectRound: 0, keywordsChecked: 0, errorMessage: null, completedAt: null, stats: {} })
+        .where(and(eq(seoRankRuns.id, runId), eq(seoRankRuns.status, "failed")))
+        .returning({ id: seoRankRuns.id });
+      if (!rows.length) return false;
+      await tx.delete(seoRankSnapshots).where(eq(seoRankSnapshots.runId, runId));
+      await tx.delete(seoRankTasks).where(eq(seoRankTasks.runId, runId));
+      return true;
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return false;
+    throw err;
+  }
 }
 
 export type RankCheckTriggerResult = { ok: true; runId: string } | { ok: false; reason: "already_running"; blockingRunId: string | null };

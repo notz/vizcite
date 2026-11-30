@@ -7,7 +7,7 @@ import { defineJob, defineSchedule } from "../define";
 import { systemSeoContext } from "@/server/seo/context";
 import { purgeExpiredCache } from "@/server/seo/cache";
 import { refreshSavedKeywordMetrics, SAVED_METRICS_JOB } from "@/server/seo/saved-keywords";
-import { RANK_CHECK_JOB, RANK_COLLECT_JOB, RANK_METRICS_JOB } from "@/server/seo/rank-tracking";
+import { RANK_CHECK_JOB, RANK_COLLECT_JOB, RANK_METRICS_JOB, reviveFailedRankRun } from "@/server/seo/rank-tracking";
 import { collectQueuedRound, executeRankCheck, refreshTrackingKeywordMetrics, runScheduledRankChecks } from "@/server/seo/rank-engine";
 import { collectLocalTask, executeLocalRun, LOCAL_COLLECT_JOB, LOCAL_RUN_JOB } from "@/server/seo/local";
 
@@ -31,6 +31,8 @@ defineJob<{ runId: string }>({
   concurrency: 3,
   timeoutMs: 10 * 60_000,
   run: async (payload) => executeRankCheck(payload.runId),
+  // executeRankCheck skips terminal runs, so a hand retry must reset the failed run first.
+  onRetry: (payload) => reviveFailedRankRun(payload.runId),
 });
 
 /** Queued rank-check collection round (tasks_ready + task_get are free → safe to retry). */
