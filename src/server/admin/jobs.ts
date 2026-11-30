@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { jobs, projects } from "@/server/db/schema";
+import { RANK_CHECK_JOB, reviveFailedRankRun } from "@/server/seo/rank-tracking";
 
 export const JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -175,6 +176,12 @@ export async function getJobDetail(id: string): Promise<JobDetail | null> {
 
 /** Re-queues a failed/cancelled job (attempts reset, runs immediately). Returns false if not retryable. */
 export async function retryJob(id: string): Promise<boolean> {
+  // A rank-check job no-ops on a terminal run, so reset the failed run first.
+  const [job] = await db.select({ type: jobs.type, status: jobs.status, payload: jobs.payload }).from(jobs).where(eq(jobs.id, id)).limit(1);
+  if (job?.type === RANK_CHECK_JOB && job.status === "failed") {
+    const runId = (job.payload as { runId?: string } | null)?.runId;
+    if (runId && !(await reviveFailedRankRun(runId))) return false;
+  }
   const rows = await db
     .update(jobs)
     .set({
