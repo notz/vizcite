@@ -79,6 +79,11 @@ export const agents = pgTable(
       .default("auto"),
     /** Instance-wide agent: may serve AI work of every workspace (admin only). */
     shared: boolean().notNull().default(false),
+    /**
+     * Every member of the agent's workspace may run their chat jobs here. Those jobs always run Lean
+     * (`owner:false` on the wire): no Full mode, WebFetch, Codex shell or the owner's MCP servers.
+     */
+    workspaceShared: boolean().notNull().default(false),
 
     /* ── reported by the agent ── */
     agentVersion: text(),

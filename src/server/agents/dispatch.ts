@@ -74,7 +74,10 @@ async function countEligibleOnline(opts: Eligibility): Promise<number> {
   if (opts.workspaceId) conditions.push(or(eq(agents.workspaceId, opts.workspaceId), eq(agents.shared, true))!);
   // Instance-level work (no workspace) may only run on agents an admin marked as shared.
   else if (!opts.anyWorkspace) conditions.push(eq(agents.shared, true));
-  if (opts.ownerUserId) conditions.push(eq(agents.userId, opts.ownerUserId));
+  if (opts.ownerUserId) {
+    const sharedHere = opts.workspaceId ? and(eq(agents.workspaceShared, true), eq(agents.workspaceId, opts.workspaceId)) : undefined;
+    conditions.push(or(eq(agents.userId, opts.ownerUserId), sharedHere)!);
+  }
   // Agents installing an update (draining) or shutting down take no new work.
   if (opts.readyOnly) conditions.push(sql`${agents.state} not in ('updating', 'stopping')`);
   const [row] = await db

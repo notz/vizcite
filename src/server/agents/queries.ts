@@ -28,6 +28,7 @@ export type AgentView = {
   autoUpdate: boolean;
   allowedKinds: string[];
   shared: boolean;
+  workspaceShared: boolean;
   hostname: string | null;
   os: string | null;
   osRelease: string | null;
@@ -86,6 +87,7 @@ export async function toAgentView(
     autoUpdate: a.autoUpdate,
     allowedKinds: a.allowedKinds,
     shared: a.shared,
+    workspaceShared: a.workspaceShared,
     hostname: a.hostname,
     os: a.os,
     osRelease: a.osRelease,

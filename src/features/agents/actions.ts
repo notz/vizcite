@@ -74,6 +74,7 @@ const settingsInput = z.object({
   allowedKinds: z.array(z.enum(["llm", "web-search", "chat", "test"])).max(4).optional(),
   cliProfile: z.enum(["auto", "lean", "full"]).optional(),
   shared: z.boolean().optional(),
+  workspaceShared: z.boolean().optional(),
 });
 
 export async function updateAgentSettingsAction(agentId: string, input: z.input<typeof settingsInput>) {

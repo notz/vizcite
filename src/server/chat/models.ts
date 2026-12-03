@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { agents } from "@/server/db/schema";
 import { getSetting } from "@/server/settings";
@@ -75,7 +75,7 @@ async function hasOwnAgent(workspaceId: string, userId: string): Promise<boolean
   const [row] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.userId, userId), eq(agents.enabled, true)))
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.enabled, true), or(eq(agents.userId, userId), eq(agents.workspaceShared, true))))
     .limit(1);
   return !!row;
 }
