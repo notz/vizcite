@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { chatFeedbackAction } from "../actions";
 import { applyChatEvent } from "../lib/parts";
 import { notifyChatsChanged, postMessage, saveModelPreference, stopAnswer, streamRun, type SendBody } from "../lib/client";
-import type { ChatAttachmentRef, ChatMessageView, ChatStreamEvent, ModelOptionsView } from "../types";
+import type { ChatAttachmentRef, ChatMessageView, ChatStreamEvent, ModelOptionsView, SkillOption } from "../types";
 import { Composer } from "./composer";
 import { AssistantMessage, UserMessage } from "./message-item";
 
@@ -37,6 +37,7 @@ export function ChatView({
   initialMessages,
   initialModel,
   modelOptions,
+  skills,
   canChat,
   placeholder,
 }: {
@@ -45,6 +46,7 @@ export function ChatView({
   initialMessages: ChatMessageView[];
   initialModel: string;
   modelOptions: ModelOptionsView;
+  skills: SkillOption[];
   canChat: boolean;
   placeholder: string;
 }) {
@@ -275,6 +277,7 @@ export function ChatView({
             model={model}
             onModelChange={changeModel}
             modelOptions={modelOptions}
+            skills={skills}
             autoFocus
           />
           <p className="mt-1.5 hidden text-center text-[11px] text-muted-foreground sm:block">

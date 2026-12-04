@@ -18,6 +18,7 @@ import {
   type AttachmentRow,
 } from "./attachments";
 import { buildSystemPrompt } from "./context";
+import { activeSkillSection } from "./skills";
 import { getAvailability, parseSelection, providerLabel, type ApiProvider } from "./models";
 import { activeRunsForUser, getRun, publish, registerRun, snapshot, type ChatRun } from "./runs";
 import {
@@ -317,6 +318,8 @@ async function answer(run: ChatRun, deps: TurnDeps, emit: (ev: ChatStreamEvent) 
     lockedTools: lockedTools(principal),
   });
   const transcript = await buildTranscript(run.chatId, run.messageId);
+  const lastUser = transcript.findLast((m) => m.role === "user");
+  if (lastUser) system.project += activeSkillSection(lastUser.text);
   const turn: ProviderTurn = {
     system,
     transcript,

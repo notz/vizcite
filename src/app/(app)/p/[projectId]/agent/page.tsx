@@ -17,6 +17,7 @@ export default async function AgentPage({ params, searchParams }: PageProps<"/p/
       projectId={projectId}
       userName={data.userName}
       modelOptions={data.modelOptions}
+      skills={data.skills}
       canChat={data.canChat}
       examples={data.examples}
       routeHint={data.routeHint}

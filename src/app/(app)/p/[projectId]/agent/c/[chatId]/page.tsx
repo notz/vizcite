@@ -26,6 +26,7 @@ export default async function ChatPage({ params }: PageProps<"/p/[projectId]/age
       initialMessages={messages}
       initialModel={chat.modelSelection}
       modelOptions={data.modelOptions}
+      skills={data.skills}
       canChat={data.canChat}
       placeholder={data.canChat ? "Ask a follow-up…" : "Read-only access"}
     />

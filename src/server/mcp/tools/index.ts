@@ -18,6 +18,7 @@ import { cmsTools } from "./cms";
 import { trafficTools } from "./traffic";
 import { alertTools } from "./alerts";
 import { knowledgeTools } from "./knowledge";
+import { skillsTools } from "./skills";
 
 /**
  * MCP tool registry. Each domain lives in its own file (`tools/<domain>.ts`) exporting an array
@@ -42,6 +43,7 @@ export const MCP_TOOL_GROUPS: { id: string; label: string; tools: McpTool[] }[] 
     { id: "traffic", label: "AI traffic & AI bots", tools: trafficTools },
     { id: "alerts", label: "Alerts", tools: alertTools },
     { id: "knowledge", label: "Brand knowledge & schema markup", tools: knowledgeTools },
+    { id: "skills", label: "Skills", tools: skillsTools },
   ] as unknown as { id: string; label: string; tools: McpTool[] }[]
 ).filter((g) => g.tools.length > 0);
 

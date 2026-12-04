@@ -9,6 +9,7 @@ import { getCountry } from "@/lib/countries";
 import { ENGINE_MAP } from "@/lib/engines";
 import { isGroup, projectNav } from "@/lib/navigation";
 import type { Permission } from "@/server/auth/permissions";
+import { skillsCatalog } from "./skills";
 
 type Project = typeof projects.$inferSelect;
 
@@ -40,6 +41,8 @@ function stablePrompt(appName: string): string {
     "",
     "## Reports",
     "When the user wants a report: if audience, period and focus are not clear, ask for them in one short message (offer sensible defaults as a numbered list). Then gather the data with tools, and create the report with the report tools when they are available; otherwise write the report in chat (executive summary, KPIs with changes, highlights, risks, next steps) and point to the Report Builder page for a branded, shareable deck.",
+    "",
+    skillsCatalog(),
   ].join("\n");
 }
 

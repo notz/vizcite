@@ -5,13 +5,15 @@ import { competitors } from "@/server/db/schema";
 import type { ProjectContext } from "@/server/auth/context";
 import { getCountry } from "@/lib/countries";
 import type { ExampleContext } from "@/features/chat/lib/examples";
-import type { ModelOptionsView } from "@/features/chat/types";
+import type { ModelOptionsView, SkillOption } from "@/features/chat/types";
+import { listSkills } from "@/server/api/plugin";
 import { getAvailability, getModelOptions, providerLabel } from "./models";
 
 export type AgentPageData = {
   userName: string;
   canChat: boolean;
   modelOptions: ModelOptionsView;
+  skills: SkillOption[];
   examples: ExampleContext;
   routeHint: string;
 };
@@ -59,6 +61,7 @@ export async function getAgentPageData(ctx: ProjectContext): Promise<AgentPageDa
     userName: firstName(ctx),
     canChat: ctx.permissions.has("prompts.manage"),
     modelOptions,
+    skills: listSkills().map(({ slug, title, description }) => ({ slug, title, description })),
     examples: { name: p.name, domain: p.domain, competitors: comps.map((c) => c.name), market: country?.name ?? p.country },
     routeHint,
   };

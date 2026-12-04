@@ -121,6 +121,9 @@ export type ModelOption = {
   price?: string | null;
 };
 
+/** A skill the user can start with `/slug` in the composer. */
+export type SkillOption = { slug: string; title: string; description: string };
+
 export type ModelOptionsView = {
   options: ModelOption[];
   defaultSelection: ModelSelection;
