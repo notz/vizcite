@@ -5,24 +5,15 @@ import "server-only";
  */
 import { and, eq, lte, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
+import { nextSlot, type ScheduleFrequency } from "./schedule-slot";
 import { auditSchedules, projects, type AuditScheduleConfig } from "@/server/db/schema";
 
 export type ScheduleKind = "site_audit" | "crawlability";
-export type ScheduleFrequency = "weekly" | "monthly";
+export type { ScheduleFrequency } from "./schedule-slot";
 
-export function advanceSchedule(from: Date, frequency: ScheduleFrequency): Date {
-  const d = new Date(from);
-  if (frequency === "weekly") d.setUTCDate(d.getUTCDate() + 7);
-  else d.setUTCMonth(d.getUTCMonth() + 1);
-  return d;
-}
-
-/** Next slot strictly after `now`, anchored on the previous slot. */
-export function nextRunAfter(anchor: Date, frequency: ScheduleFrequency, now = new Date()): Date {
-  let next = new Date(anchor);
-  let guard = 0;
-  while (next <= now && guard++ < 1000) next = advanceSchedule(next, frequency);
-  return next;
+/** Rows saved before weekday/hour existed keep their old slot: the weekday of `nextRunAt`, 03:00 UTC. */
+function slotOf(config: AuditScheduleConfig, fallback: Date) {
+  return { weekday: config.weekday ?? fallback.getUTCDay(), hour: config.hour ?? 3 };
 }
 
 export async function getSchedule(projectId: string, kind: ScheduleKind) {
@@ -41,15 +32,11 @@ export async function upsertSchedule(
   userId: string | null,
 ) {
   const existing = await getSchedule(projectId, kind);
-  // First run: next day at 03:00 UTC (quiet hours), then every week/month.
-  const firstRun = (() => {
-    const d = new Date();
-    d.setUTCDate(d.getUTCDate() + 1);
-    d.setUTCHours(3, 0, 0, 0);
-    return d;
-  })();
-  const nextRunAt =
-    existing && existing.enabled && existing.frequency === input.frequency ? existing.nextRunAt : input.enabled ? firstRun : (existing?.nextRunAt ?? firstRun);
+  const now = new Date();
+  const prev = existing ? slotOf(existing.config, existing.nextRunAt) : null;
+  const slot = slotOf(input.config, now);
+  const unchanged = existing?.enabled && existing.frequency === input.frequency && prev?.weekday === slot.weekday && prev.hour === slot.hour;
+  const nextRunAt = unchanged || (!input.enabled && existing) ? existing!.nextRunAt : nextSlot(input.frequency, slot.weekday, slot.hour, now);
   const [row] = await db
     .insert(auditSchedules)
     .values({ projectId, kind, enabled: input.enabled, frequency: input.frequency, config: input.config, nextRunAt, createdBy: userId })
@@ -75,7 +62,8 @@ export async function runDueSchedules(
     )
     .limit(50);
   for (const { schedule, project } of due) {
-    const next = nextRunAfter(schedule.nextRunAt, schedule.frequency, now);
+    const { weekday, hour } = slotOf(schedule.config, schedule.nextRunAt);
+    const next = nextSlot(schedule.frequency, weekday, hour, now);
     const [claimed] = await db
       .update(auditSchedules)
       .set({ nextRunAt: next, lastRunAt: now })

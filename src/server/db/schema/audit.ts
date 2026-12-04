@@ -279,6 +279,9 @@ export type AuditScheduleConfig = {
   urls?: string[];
   /** Notify when the score drops by at least this many points (0 = off). */
   dropThreshold?: number;
+  /** Run day (0 = Sunday … 6) and hour (0–23, UTC). Monthly runs on the first such weekday. */
+  weekday?: number;
+  hour?: number;
   /** Extra recipients (the creator is always notified). */
   emails?: string[];
 };

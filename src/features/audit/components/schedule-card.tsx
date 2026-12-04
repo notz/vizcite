@@ -12,6 +12,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Panel } from "@/components/app/page";
+import { WEEKDAYS, formatHour } from "@/features/reports/lib/schedule";
 import { saveAuditScheduleAction } from "../actions";
 
 export type ScheduleState = {
@@ -25,6 +26,8 @@ export type ScheduleState = {
     lighthouse?: boolean;
     urls?: string[];
     dropThreshold?: number;
+    weekday?: number;
+    hour?: number;
     emails?: string[];
   };
 };
@@ -47,6 +50,9 @@ export function ScheduleCard({
   const router = useRouter();
   const [enabled, setEnabled] = useState(schedule?.enabled ?? false);
   const [frequency, setFrequency] = useState<"weekly" | "monthly">(schedule?.frequency ?? "weekly");
+  // Rows saved before these existed ran at 03:00 UTC on the weekday of their next run.
+  const [weekday, setWeekday] = useState(schedule?.config.weekday ?? (schedule?.nextRunAt ? new Date(schedule.nextRunAt).getUTCDay() : 1));
+  const [hour, setHour] = useState(schedule?.config.hour ?? 3);
   const [maxPages, setMaxPages] = useState(String(schedule?.config.maxPages ?? 100));
   const [startUrl, setStartUrl] = useState(schedule?.config.startUrl ?? defaultUrl ?? "");
   const [lighthouse, setLighthouse] = useState(schedule?.config.lighthouse ?? false);
@@ -62,6 +68,8 @@ export function ScheduleCard({
         kind,
         enabled,
         frequency,
+        weekday,
+        hour,
         startUrl: kind === "site_audit" ? startUrl : undefined,
         maxPages: kind === "site_audit" ? Math.min(Math.max(Number(maxPages) || 100, 10), maxPagesLimit ?? 100_000) : undefined,
         lighthouse: kind === "site_audit" ? lighthouse : undefined,
@@ -87,7 +95,7 @@ export function ScheduleCard({
       actions={<Switch checked={enabled} onCheckedChange={setEnabled} disabled={!canEdit} aria-label="Enable schedule" />}
     >
       <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <div className="space-y-1.5">
             <Label>Frequency</Label>
             <Select value={frequency} onValueChange={(v) => setFrequency(v as "weekly" | "monthly")} disabled={!canEdit}>
@@ -100,6 +108,38 @@ export function ScheduleCard({
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label>{frequency === "monthly" ? "On the first" : "Day"}</Label>
+            <Select value={String(weekday)} onValueChange={(v) => setWeekday(Number(v))} disabled={!canEdit}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {WEEKDAYS.map((name, i) => (
+                  <SelectItem key={name} value={String(i)}>
+                    {name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Start time (UTC)</Label>
+            <Select value={String(hour)} onValueChange={(v) => setHour(Number(v))} disabled={!canEdit}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Array.from({ length: 24 }, (_, h) => (
+                  <SelectItem key={h} value={String(h)}>
+                    {formatHour(h)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor={`${kind}-thr`} className="flex items-center gap-1.5">
               <BellRing className="size-3.5 text-muted-foreground" /> Alert on drop of
