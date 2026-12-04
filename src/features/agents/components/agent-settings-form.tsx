@@ -27,6 +27,7 @@ type FormValues = {
   autoUpdate: boolean;
   allowedKinds: ("llm" | "web-search" | "chat" | "test")[];
   shared: boolean;
+  workspaceShared: boolean;
 };
 
 function fromView(a: AgentView): FormValues {
@@ -41,6 +42,7 @@ function fromView(a: AgentView): FormValues {
     autoUpdate: a.autoUpdate,
     allowedKinds: a.allowedKinds as FormValues["allowedKinds"],
     shared: a.shared,
+    workspaceShared: a.workspaceShared,
   };
 }
 
@@ -98,6 +100,12 @@ export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: A
             description="When off, the agent is paused: it keeps checking in but receives no new AI work (self-tests still run)."
             checked={v.enabled}
             onCheckedChange={(x) => set("enabled", x)}
+          />
+          <ToggleRow
+            label="Share with workspace"
+            description="Every member of this workspace can run their agent chat on this machine. Their jobs always run Lean: no MCP servers, WebFetch or shell of yours. Their prompts pass through this machine."
+            checked={v.workspaceShared}
+            onCheckedChange={(x) => set("workspaceShared", x)}
           />
           {isAdmin && (
             <ToggleRow

@@ -94,10 +94,11 @@ export async function claimJobsForAgent(
             j.pinned_agent_id IS NULL AND ${mayTakeShared}
             -- Workspace pool: own workspace only; instance-level jobs (no workspace) only on shared agents.
             AND (${agent.shared} OR j.workspace_id = ${agent.workspaceId})
-            -- Personal jobs (chat, Full mode) only ever run on the requesting user's own agent.
+            -- Personal jobs (chat, Full mode) only run on the requesting user's own agent, or one shared with the whole workspace.
             AND (
               (j.kind <> 'chat' AND COALESCE(j.payload->>'mode', 'lean') <> 'full')
               OR (j.user_id IS NOT NULL AND j.user_id = ${ownerId})
+              OR (${agent.workspaceShared} AND j.workspace_id = ${agent.workspaceId})
             )
             AND (NOT (j.excluded_agent_ids @> jsonb_build_array(${agent.id}::text)) OR j.queued_at < now() - interval '15 seconds')
           )

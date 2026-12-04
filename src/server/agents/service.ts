@@ -93,6 +93,7 @@ export type AgentSettingsPatch = {
   allowedKinds?: AgentJobKind[];
   cliProfile?: "auto" | "lean" | "full";
   shared?: boolean;
+  workspaceShared?: boolean;
   userId?: string | null;
 };
 
@@ -116,6 +117,7 @@ export async function updateAgentSettings(ctx: UserContext, agent: AgentRow, pat
   track("autoUpdate", "auto-update");
   track("allowedKinds", "job kinds");
   track("cliProfile", "CLI mode");
+  track("workspaceShared", "shared with workspace");
   track("userId", "owner");
   if (patch.shared !== undefined && ctx.isInstanceAdmin) track("shared", "shared");
   if (!changes.length) return agent;
