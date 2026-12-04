@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/notz/vizcite/compare/v0.4.1...v0.5.0) (2026-12-04)
+
+
+### Features
+
+* **agents:** share a local agent with the whole workspace ([#52](https://github.com/notz/vizcite/issues/52)) ([e466b0f](https://github.com/notz/vizcite/commit/e466b0f76dbfe0c587c43c3c606b603d095dc6de))
+* **audit:** choose weekday and start time for scheduled audits ([#54](https://github.com/notz/vizcite/issues/54)) ([2054034](https://github.com/notz/vizcite/commit/20540340febddfacb807fbdb3efd82754da4c8f1))
+* **chat:** use skills in the agent chat ([#53](https://github.com/notz/vizcite/issues/53)) ([f0004f0](https://github.com/notz/vizcite/commit/f0004f0ba211300d328ea12761016c686e4b3759))
+
 ## [0.4.1](https://github.com/notz/vizcite/compare/v0.4.0...v0.4.1) (2026-11-30)
 
 
