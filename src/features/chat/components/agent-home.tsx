@@ -10,7 +10,7 @@ import { AgentOrb } from "@/components/agent-ui";
 import { cn } from "@/lib/utils";
 import { examplePrompts, placeholderLines, reportKickoff, type ExampleContext } from "../lib/examples";
 import { loadModelPreference, notifyChatsChanged, postMessage, saveModelPreference, subscribeModelPreference } from "../lib/client";
-import type { ChatAttachmentRef, ModelOptionsView } from "../types";
+import type { ChatAttachmentRef, ModelOptionsView, SkillOption } from "../types";
 import { Composer, type ComposerHandle } from "./composer";
 import { ExamplesDialog } from "./examples-dialog";
 
@@ -51,6 +51,7 @@ export function AgentHome({
   projectId,
   userName,
   modelOptions,
+  skills,
   canChat,
   examples,
   routeHint,
@@ -59,6 +60,7 @@ export function AgentHome({
   projectId: string;
   userName: string;
   modelOptions: ModelOptionsView;
+  skills: SkillOption[];
   canChat: boolean;
   examples: ExampleContext;
   routeHint: string;
@@ -123,6 +125,7 @@ export function AgentHome({
             model={model}
             onModelChange={saveModelPreference}
             modelOptions={modelOptions}
+            skills={skills}
             autoFocus
           />
         </div>

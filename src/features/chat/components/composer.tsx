@@ -9,7 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { ATTACHMENT_LIMITS, MAX_ATTACHMENTS_PER_MESSAGE, MAX_MESSAGE_CHARS, formatBytes, guessAttachmentKind } from "../lib/limits";
 import { deleteDraftAttachment, uploadAttachment } from "../lib/client";
-import type { ChatAttachmentRef, ModelOptionsView } from "../types";
+import type { ChatAttachmentRef, ModelOptionsView, SkillOption } from "../types";
 import { ModelSelector } from "./model-selector";
 import { useSpeechDictation } from "./use-speech";
 import { useTypewriter } from "./use-typewriter";
@@ -48,6 +48,8 @@ export const Composer = forwardRef<
     model: string;
     onModelChange: (id: string) => void;
     modelOptions: ModelOptionsView;
+    /** Skills offered when the message starts with `/`. */
+    skills?: SkillOption[];
     speechLang?: string;
     autoFocus?: boolean;
     className?: string;
@@ -59,6 +61,8 @@ export const Composer = forwardRef<
   const [dragging, setDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [skillIdx, setSkillIdx] = useState(0);
+  const [skillMenuClosed, setSkillMenuClosed] = useState(false);
   const lines = Array.isArray(placeholder) ? placeholder : null;
   const typed = useTypewriter(lines ?? [], !!lines && !focused && !text && !disabled);
   const placeholderText = Array.isArray(placeholder) ? typed || "Ask me anything…" : placeholder;
@@ -160,6 +164,18 @@ export const Composer = forwardRef<
     setDrafts((list) => list.filter((x) => x.localId !== d.localId));
   };
 
+  // "/" + letters at the very start (no space yet) opens the skill picker.
+  const skillQuery = /^\/([a-z0-9-]*)$/.exec(text)?.[1];
+  const skillMatches =
+    skillQuery === undefined || skillMenuClosed || !focused
+      ? []
+      : (props.skills ?? []).filter((s) => s.slug.includes(skillQuery) || s.title.toLowerCase().includes(skillQuery)).slice(0, 8);
+  const pickSkill = (slug: string) => {
+    const t = `/${slug} `;
+    setText(t);
+    requestAnimationFrame(() => taRef.current?.setSelectionRange(t.length, t.length));
+  };
+
   const uploading = drafts.some((d) => d.status === "uploading");
   const canSend = !disabled && !busy && !submitting && !uploading && (text.trim().length > 0 || drafts.some((d) => d.status === "ready"));
 
@@ -182,6 +198,24 @@ export const Composer = forwardRef<
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (skillMatches.length) {
+      const n = skillMatches.length;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setSkillIdx((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
+        e.preventDefault();
+        pickSkill(skillMatches[Math.min(skillIdx, n - 1)]!.slug);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSkillMenuClosed(true);
+        return;
+      }
+    }
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     const mod = e.metaKey || e.ctrlKey;
     const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
@@ -283,10 +317,37 @@ export const Composer = forwardRef<
         </div>
       )}
 
+      {skillMatches.length > 0 && (
+        <ul role="listbox" aria-label="Skills" className="absolute right-2 bottom-full left-2 z-20 mb-2 max-h-72 overflow-y-auto rounded-2xl border bg-popover p-1 shadow-lg">
+          {skillMatches.map((s, i) => (
+            <li
+              key={s.slug}
+              role="option"
+              aria-selected={i === skillIdx}
+              className={cn("cursor-pointer rounded-xl px-3 py-2", i === skillIdx && "bg-muted")}
+              onMouseEnter={() => setSkillIdx(i)}
+              onMouseDown={(e) => {
+                e.preventDefault(); // keep focus in the textarea
+                pickSkill(s.slug);
+              }}
+            >
+              <div className="text-sm font-medium">
+                /{s.slug} <span className="font-normal text-muted-foreground">· {s.title}</span>
+              </div>
+              <div className="line-clamp-2 text-xs text-muted-foreground">{s.description}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <textarea
         ref={taRef}
         value={text}
-        onChange={(e) => setText(e.target.value.slice(0, MAX_MESSAGE_CHARS))}
+        onChange={(e) => {
+          setText(e.target.value.slice(0, MAX_MESSAGE_CHARS));
+          setSkillIdx(0);
+          setSkillMenuClosed(false);
+        }}
         onKeyDown={onKeyDown}
         onPaste={(e) => {
           const files = Array.from(e.clipboardData.files ?? []);

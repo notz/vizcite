@@ -132,7 +132,7 @@ export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: A
             label="CLI mode"
             description={
               <>
-                <span className="font-medium text-foreground">Full</span> loads this machine&apos;s CLI configuration — its MCP servers, skills,
+                <span className="font-medium text-foreground">Full</span> loads this machine&apos;s CLI configuration — its MCP servers,
                 CLAUDE.md and permission rules (MCP tools run when your Claude Code permissions allow them).{" "}
                 <span className="font-medium text-foreground">Lean</span> skips all of it: much faster and cheaper for high-volume analysis.
                 The Vizcite MCP server is attached to chat jobs in both modes. Full only ever applies to jobs requested by this machine&apos;s
@@ -149,7 +149,7 @@ export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: A
                 [
                   { key: "auto", title: "Auto", text: "Full for chat & agentic tasks (content, report agent), Lean for bulk analysis. Recommended." },
                   { key: "lean", title: "Lean", text: "Always without local MCP servers & config." },
-                  { key: "full", title: "Full", text: "Always with local MCP servers, skills & settings." },
+                  { key: "full", title: "Full", text: "Always with local MCP servers & settings." },
                 ] as const
               ).map((o) => (
                 <button
