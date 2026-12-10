@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
+import { bucketFor } from "@/features/ai-tracking/period";
 import { db } from "@/server/db/client";
 import { jobs, seoRankConfigs, seoRankKeywords, seoRankRuns, seoRankSnapshots, seoRankTasks } from "@/server/db/schema";
 import { enqueueJob } from "@/server/jobs/queue";
@@ -794,38 +795,44 @@ export async function getRankKeywordHistory(ctx: SeoContext, input: { configId: 
   return { points, brands: competitors };
 }
 
-/** Position distribution per completed full run for one device (x = run startedAt). */
+/**
+ * Position distribution per check period (day/week/month, following the config's schedule) for one device.
+ * Each keyword counts once per period with its latest snapshot (subset re-checks included) and keeps its
+ * last known position in periods where it was not re-checked.
+ */
 export async function getRankConfigTrend(ctx: SeoContext, input: { configId: string; device: "desktop" | "mobile"; sinceDays?: number }) {
   const config = await getConfig(ctx, input.configId);
   const since = new Date(Date.now() - Math.min(730, input.sinceDays ?? 730) * 86_400_000);
+  const bucket = bucketFor(config.scheduleInterval === "manual" ? "daily" : config.scheduleInterval);
+  const period = sql<string>`(date_trunc(${sql.raw(`'${bucket}'`)}, ${seoRankSnapshots.checkedAt} at time zone 'UTC'))::date::text`;
   const rows = await db
-    .select({
-      runId: seoRankSnapshots.runId,
-      checkedAt: seoRankRuns.startedAt,
-      total: sql<number>`count(*)::int`,
-      top3: sql<number>`sum(case when ${seoRankSnapshots.position} between 1 and 3 then 1 else 0 end)::int`,
-      top4to10: sql<number>`sum(case when ${seoRankSnapshots.position} between 4 and 10 then 1 else 0 end)::int`,
-      top11to20: sql<number>`sum(case when ${seoRankSnapshots.position} between 11 and 20 then 1 else 0 end)::int`,
-    })
+    .selectDistinctOn([period, seoRankSnapshots.trackingKeywordId], { period, keywordId: seoRankSnapshots.trackingKeywordId, position: seoRankSnapshots.position })
     .from(seoRankSnapshots)
     .innerJoin(seoRankRuns, eq(seoRankSnapshots.runId, seoRankRuns.id))
     .where(
       and(
         eq(seoRankRuns.configId, config.id),
         eq(seoRankRuns.status, "completed"),
-        eq(seoRankRuns.isSubsetRun, false),
         eq(seoRankSnapshots.device, input.device),
         gte(seoRankSnapshots.checkedAt, since),
       ),
     )
-    .groupBy(seoRankSnapshots.runId, seoRankRuns.startedAt)
-    .orderBy(asc(seoRankRuns.startedAt));
-  return rows.map((r) => {
-    const total = Number(r.total);
-    const top3 = Number(r.top3);
-    const top4to10 = Number(r.top4to10);
-    const top11to20 = Number(r.top11to20);
-    return { runId: r.runId, checkedAt: r.checkedAt, total, top3, top4to10, top11to20, notRanking: total - top3 - top4to10 - top11to20 };
+    .orderBy(period, seoRankSnapshots.trackingKeywordId, desc(seoRankSnapshots.checkedAt));
+  const periods = [...new Set(rows.map((r) => r.period))].sort();
+  const last = new Map<string, number | null>();
+  return periods.map((key) => {
+    for (const r of rows) if (r.period === key) last.set(r.keywordId, r.position);
+    let top3 = 0;
+    let top4to10 = 0;
+    let top11to20 = 0;
+    for (const pos of last.values()) {
+      if (pos == null) continue;
+      if (pos <= 3) top3++;
+      else if (pos <= 10) top4to10++;
+      else if (pos <= 20) top11to20++;
+    }
+    const total = last.size;
+    return { runId: key, checkedAt: new Date(`${key}T00:00:00Z`), total, top3, top4to10, top11to20, notRanking: total - top3 - top4to10 - top11to20 };
   });
 }
 

@@ -438,7 +438,7 @@ export function RankDetailView({
         {rows.length > 0 && <KpiStrip items={kpis} />}
 
         {rows.length > 0 && (
-          <PositionDistribution projectId={projectId} configId={config.id} device={device} version={version} range={range} onRangeChange={(r) => set({ range: r === "all" ? null : r })} />
+          <PositionDistribution projectId={projectId} configId={config.id} interval={config.scheduleInterval} device={device} version={version} range={range} onRangeChange={(r) => set({ range: r === "all" ? null : r })} />
         )}
 
         <Panel contentClassName="p-3 sm:p-4">

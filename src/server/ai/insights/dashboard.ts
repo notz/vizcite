@@ -11,8 +11,9 @@ import type { BrandDTO } from "@/features/ai-insights/types";
 import { getBrands, OWN_KEY } from "./brands";
 import { loadBrandMetrics, metricsByBrand, metricsByDim, sumsOf, toMetrics } from "./brand-metrics";
 import { toBrandDTO } from "./competitors";
-import { dayRange, delta, rows, scope, type InsightFilter } from "./filters";
+import { delta, rows, scope, type InsightFilter } from "./filters";
 import { getPromptMap } from "./prompts";
+import { bucketFor, eachBucket } from "@/features/ai-tracking/period";
 
 type ProjectRow = typeof projects.$inferSelect;
 
@@ -97,10 +98,11 @@ export async function getDashboard(ctx: ProjectContext, f: InsightFilter): Promi
     };
   }
 
+  const bucket = bucketFor(project.trackingFrequency);
   const brands = await getBrands(project);
   const keys = brands.map((b) => b.key);
   const [cur, prev, srcRows, promptMap] = await Promise.all([
-    loadBrandMetrics(f, "cur", ["date", "engine", "prompt"]),
+    loadBrandMetrics(f, "cur", ["date", "engine", "prompt"], bucket),
     loadBrandMetrics(f, "prev", ["prompt"]),
     rows<{ domain: string; n: number; prev_n: number; ownership: string }>(sql`
       select s.domain, (count(*) filter (where c.answer_date >= ${f.from}::date))::int as n,
@@ -114,7 +116,8 @@ export async function getDashboard(ctx: ProjectContext, f: InsightFilter): Promi
   const curM = metricsByBrand(cur, keys);
   const prevM = metricsByBrand(prev, keys);
   const byDate = metricsByDim(cur, "date", keys);
-  const dates = dayRange(f.from, f.to);
+  // Trend points follow the tracking schedule; a weekly project gets one value per week instead of mostly empty days.
+  const dates = eachBucket({ from: f.from, to: f.to, days: f.days }, bucket);
   const own = brands.find((b) => b.isOwn)!;
 
   const kpiKeys: MetricKey[] = ["visibility", "mentionRate", "citationRate", "sov", "sentiment"];

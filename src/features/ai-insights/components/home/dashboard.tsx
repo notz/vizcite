@@ -36,7 +36,6 @@ import { cn } from "@/lib/utils";
 import type { DashboardData } from "@/server/ai/insights/dashboard";
 import type { SeoCards } from "@/server/ai/insights/seo-dashboard";
 import { formatMetric, METRICS } from "../../lib/metrics";
-import { INSIGHT_PERIODS } from "../insight-filters";
 import { YouBadge } from "../brand";
 import { SetupChecklist } from "./checklist";
 import { DemoDataButton } from "./demo-button";
@@ -76,18 +75,20 @@ export function DashboardView({
   data,
   seo,
   canManageProjects,
+  periods,
 }: {
   project: ProjectInfo;
   userName: string | null;
   data: DashboardData;
   seo: SeoCards;
   canManageProjects: boolean;
+  periods: { presets: { key: string; label: string }[]; default: string };
 }) {
   const params = useSearchParams();
   const [patch, pending] = useUrlPatch();
-  const period = params.get("period") ?? "30d";
+  const period = params.get("period") ?? periods.default;
   const base = `/p/${project.id}`;
-  const q = period !== "30d" ? `?period=${period}` : "";
+  const q = period !== periods.default ? `?period=${period}` : "";
   const openItems = data.checklist.filter((c) => !c.done && !c.skipped).length;
 
   return (
@@ -117,7 +118,7 @@ export function DashboardView({
         {data.hasData && (
           <div className="flex items-center gap-2">
             {pending && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-            <PeriodSelect value={period} presets={INSIGHT_PERIODS} onChange={(p) => patch({ period: p === "30d" ? null : p })} />
+            <PeriodSelect value={period} presets={periods.presets} onChange={(p) => patch({ period: p === periods.default ? null : p })} />
           </div>
         )}
       </div>

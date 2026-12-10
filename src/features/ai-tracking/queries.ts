@@ -24,7 +24,7 @@ import {
 import { getEngine } from "@/lib/engines";
 import { getCountry } from "@/lib/countries";
 import { parseBrandScope } from "@/features/ai-insights/lib/metrics";
-import { resolveRange } from "./period";
+import { bucketFor, periodOptions, resolveRange } from "./period";
 import type { CompetitorOption, EngineAvailabilityView, KpiKey, TagOption } from "./types";
 import type { TrackerView } from "./components/tracker-overview";
 
@@ -103,10 +103,14 @@ const VIEWS: TrackerView[] = ["trends", "breakdown", "flow", "locations", "surfa
 const KPIS: KpiKey[] = ["visibility", "mentionRate", "citationRate", "position"];
 
 /** Everything the tracker page needs, computed for the current URL state. */
-export async function loadTrackerData(project: { id: string; workspaceId: string; engines: string[]; country: string; settings?: unknown }, sp: SearchParams) {
+export async function loadTrackerData(project: { id: string; workspaceId: string; engines: string[]; country: string; trackingFrequency?: string; settings?: unknown }, sp: SearchParams) {
   const view = (VIEWS.includes(one(sp, "view") as TrackerView) ? one(sp, "view") : "trends") as TrackerView;
   const kpi = (KPIS.includes(one(sp, "kpi") as KpiKey) ? one(sp, "kpi") : "visibility") as KpiKey;
-  const period = resolveRange(one(sp, "period") || "30d", one(sp, "from"), one(sp, "to"));
+  const bucket = bucketFor(project.trackingFrequency);
+  const opts = periodOptions(bucket);
+  const rawPeriod = one(sp, "period");
+  const periodKey = rawPeriod === "custom" || opts.presets.some((p) => p.key === rawPeriod) ? rawPeriod : opts.default;
+  const period = resolveRange(periodKey, one(sp, "from"), one(sp, "to"));
   const engines = listParam(sp, "engines").filter((e) => getEngine(e));
 
   const [tags, comps, availability, limits, sliceOptions] = await Promise.all([
@@ -161,11 +165,11 @@ export async function loadTrackerData(project: { id: string; workspaceId: string
   const [kpis, series, prevSeries, compareSeries, promptsPerDay, markers, flow, countries, surfaces, modelRows, rows, latestRun, activeCount, promptCountries, simulatedCount] =
     await Promise.all([
       getTrackerKpis(filter, period),
-      view === "trends" || view === "breakdown" ? getDailySeries(filter, period) : Promise.resolve([]),
-      view === "trends" && compare.includes("prev") ? getDailySeries(filter, period.prev) : Promise.resolve(null),
-      view === "trends" ? getCompetitorSeries(filter, period, compare.filter((c) => c !== "prev")) : Promise.resolve([]),
+      view === "trends" || view === "breakdown" ? getDailySeries(filter, period, bucket) : Promise.resolve([]),
+      view === "trends" && compare.includes("prev") ? getDailySeries(filter, period.prev, bucket) : Promise.resolve(null),
+      view === "trends" ? getCompetitorSeries(filter, period, compare.filter((c) => c !== "prev"), bucket) : Promise.resolve([]),
       view === "trends" ? getPromptsPerDay(filter, period) : Promise.resolve(null),
-      view === "trends" ? getPromptAddedMarkers(project.id, period) : Promise.resolve([]),
+      view === "trends" ? getPromptAddedMarkers(project.id, period, bucket) : Promise.resolve([]),
       view === "flow" ? getPromptFlow(filter, period) : Promise.resolve(null),
       view === "locations" ? getCountryRows(filter, period) : Promise.resolve(null),
       view === "surfaces" ? getSurfaceOverlap(filter, period) : Promise.resolve(null),
@@ -189,6 +193,7 @@ export async function loadTrackerData(project: { id: string; workspaceId: string
     view,
     kpi,
     period,
+    periodPresets: opts.presets,
     engines,
     tagSel,
     compare,

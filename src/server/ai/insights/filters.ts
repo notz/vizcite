@@ -76,7 +76,7 @@ export function listParam(sp: SearchParams, key: string, re: RegExp = ID_RE, max
   return [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => re.test(s)))].slice(0, max);
 }
 
-const PRESET_DAYS: Record<string, number> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90, "180d": 180, "365d": 365 };
+const PRESET_DAYS: Record<string, number> = { "7d": 7, "14d": 14, "30d": 30, "90d": 90, "180d": 180, "365d": 365, all: 730 };
 
 export function parseInsightFilter(
   projectId: string,

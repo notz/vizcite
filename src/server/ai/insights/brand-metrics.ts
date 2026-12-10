@@ -11,6 +11,7 @@ import {
 } from "@/features/ai-insights/lib/metrics";
 import { OWN_KEY } from "./brands";
 import { avg, pct, rows, scope, type InsightFilter, type Range } from "./filters";
+import type { Bucket } from "@/features/ai-tracking/period";
 
 /**
  * Brand-level fact engine. For every (brand, answer) pair where the brand is named or its
@@ -185,17 +186,18 @@ export type BrandMetricsData = {
   by: Record<Dim, Map<string, Map<string, BrandAgg>>>;
 };
 
-const DIM_COL: Record<Dim, SQL> = {
-  date: sql`to_char(answer_date, 'YYYY-MM-DD')`,
+const dimCols = (bucket: Bucket): Record<Dim, SQL> => ({
+  date: sql`to_char(date_trunc(${sql.raw(`'${bucket}'`)}, answer_date), 'YYYY-MM-DD')`,
   engine: sql`engine`,
   prompt: sql`prompt_id`,
-};
+});
 
 /**
  * Loads brand aggregates for a range: overall per brand plus optional breakdowns per day,
  * engine and prompt (single scan via GROUPING SETS).
  */
-export async function loadBrandMetrics(f: InsightFilter, range: Range, dims: Dim[] = []): Promise<BrandMetricsData> {
+export async function loadBrandMetrics(f: InsightFilter, range: Range, dims: Dim[] = [], bucket: Bucket = "day"): Promise<BrandMetricsData> {
+  const DIM_COL = dimCols(bucket);
   const sets = [sql`(brand)`, ...dims.map((d) => sql`(brand, ${DIM_COL[d]})`)];
   const totalSets = [sql`()`, ...dims.map((d) => sql`(${DIM_COL[d]})`)];
   const dimSelect = (["date", "engine", "prompt"] as Dim[]).map((d) =>

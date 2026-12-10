@@ -14,7 +14,7 @@ export default async function TrackerPage({ params, searchParams }: PageProps<"/
   const ctx = await requireProject(projectId, "project.view");
   const project = ctx.project;
   const data = await loadTrackerData(
-    { id: project.id, workspaceId: project.workspaceId, engines: project.engines ?? [], country: project.country, settings: project.settings },
+    { id: project.id, workspaceId: project.workspaceId, engines: project.engines ?? [], country: project.country, trackingFrequency: project.trackingFrequency, settings: project.settings },
     sp,
   );
 
@@ -45,6 +45,7 @@ export default async function TrackerPage({ params, searchParams }: PageProps<"/
         basePath={`${base}/ai/tracker`}
         searchString={search.toString()}
         period={data.period.preset}
+        periodPresets={data.periodPresets}
         from={data.period.preset === "custom" ? data.period.from : undefined}
         to={data.period.preset === "custom" ? data.period.to : undefined}
         kpi={data.kpi}
