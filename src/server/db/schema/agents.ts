@@ -68,6 +68,8 @@ export const agents = pgTable(
     workDir: text(),
     /** null = local `--max-parallel` → instance default. */
     maxParallel: integer(),
+    /** null = instance default (agents.minJobIntervalSeconds). */
+    minJobIntervalSeconds: integer(),
     autoUpdate: boolean().notNull().default(true),
     allowedKinds: jsonb().$type<AgentJobKind[]>().notNull().default(["llm", "web-search", "chat", "test"]),
     /**

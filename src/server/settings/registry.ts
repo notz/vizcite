@@ -215,6 +215,7 @@ const agents = z.object({
   autoCleanupHours: z.number().int().min(0).default(24),
   jobTimeoutMinutes: z.number().int().min(1).default(30),
   defaultMaxParallelJobs: z.number().int().min(1).max(32).default(2),
+  minJobIntervalSeconds: z.number().int().min(0).max(3600).default(0),
   allowAutoUpdate: z.boolean().default(true),
 });
 

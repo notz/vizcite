@@ -85,7 +85,7 @@ export default async function AgentDetailPage({ params, searchParams }: PageProp
         key={view.id}
         agent={view}
         isAdmin={ctx.isInstanceAdmin}
-        globalDefaults={{ maxParallel: settings.defaultMaxParallelJobs, workDir: settings.defaultWorkDir, allowAutoUpdate: settings.allowAutoUpdate }}
+        globalDefaults={{ maxParallel: settings.defaultMaxParallelJobs, minJobIntervalSeconds: settings.minJobIntervalSeconds, workDir: settings.defaultWorkDir, allowAutoUpdate: settings.allowAutoUpdate }}
       />
     );
   }

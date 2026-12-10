@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "min_job_interval_seconds" integer;

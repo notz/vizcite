@@ -89,6 +89,7 @@ export type AgentSettingsPatch = {
   runtime?: "claude" | "codex" | "detect" | null;
   workDir?: string | null;
   maxParallel?: number | null;
+  minJobIntervalSeconds?: number | null;
   autoUpdate?: boolean;
   allowedKinds?: AgentJobKind[];
   cliProfile?: "auto" | "lean" | "full";
@@ -114,6 +115,7 @@ export async function updateAgentSettings(ctx: UserContext, agent: AgentRow, pat
   track("runtime", "runtime");
   track("workDir", "work dir");
   track("maxParallel", "max parallel");
+  track("minJobIntervalSeconds", "job delay");
   track("autoUpdate", "auto-update");
   track("allowedKinds", "job kinds");
   track("cliProfile", "CLI mode");

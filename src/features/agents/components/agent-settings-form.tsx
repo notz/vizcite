@@ -24,6 +24,7 @@ type FormValues = {
   cliProfile: "auto" | "lean" | "full";
   workDir: string;
   maxParallel: number | null;
+  minJobIntervalSeconds: number | null;
   autoUpdate: boolean;
   allowedKinds: ("llm" | "web-search" | "chat" | "test")[];
   shared: boolean;
@@ -39,6 +40,7 @@ function fromView(a: AgentView): FormValues {
     cliProfile: a.cliProfile,
     workDir: a.workDir ?? "",
     maxParallel: a.maxParallel,
+    minJobIntervalSeconds: a.minJobIntervalSeconds,
     autoUpdate: a.autoUpdate,
     allowedKinds: a.allowedKinds as FormValues["allowedKinds"],
     shared: a.shared,
@@ -53,7 +55,7 @@ const KINDS: { key: FormValues["allowedKinds"][number]; label: string; hint: str
   { key: "test", label: "Self-tests", hint: "Health checks started from this dashboard." },
 ];
 
-export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: AgentView; globalDefaults: { maxParallel: number; workDir: string; allowAutoUpdate: boolean }; isAdmin: boolean }) {
+export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: AgentView; globalDefaults: { maxParallel: number; minJobIntervalSeconds: number; workDir: string; allowAutoUpdate: boolean }; isAdmin: boolean }) {
   const router = useRouter();
   const [base, setBase] = useState<FormValues>(() => fromView(agent));
   const [v, setV] = useState<FormValues>(base);
@@ -213,6 +215,20 @@ export function AgentSettingsForm({ agent, globalDefaults, isAdmin }: { agent: A
                 <NumberInput id="as-parallel" value={v.maxParallel} min={1} max={32} suffix="jobs" onChange={(x) => set("maxParallel", x)} className="w-36" />
               ) : (
                 <span className="text-sm text-muted-foreground">Using default ({agent.effectiveMaxParallel ?? globalDefaults.maxParallel})</span>
+              )}
+            </div>
+          </SettingRow>
+          <SettingRow
+            label="Delay between jobs"
+            description={`Minimum pause between job starts. Use it to avoid a Claude subscription's 5-hour limit (the agent also pauses itself when the limit is hit). Default: ${globalDefaults.minJobIntervalSeconds} s (instance default).`}
+            htmlFor="as-interval"
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <Switch checked={v.minJobIntervalSeconds != null} onCheckedChange={(x) => set("minJobIntervalSeconds", x ? globalDefaults.minJobIntervalSeconds : null)} aria-label="Override delay between jobs" />
+              {v.minJobIntervalSeconds != null ? (
+                <NumberInput id="as-interval" value={v.minJobIntervalSeconds} min={0} max={3600} suffix="seconds" onChange={(x) => set("minJobIntervalSeconds", x)} className="w-36" />
+              ) : (
+                <span className="text-sm text-muted-foreground">Using default ({globalDefaults.minJobIntervalSeconds} s)</span>
               )}
             </div>
           </SettingRow>
