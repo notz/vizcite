@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/notz/vizcite/compare/v0.5.0...v0.6.0) (2026-12-10)
+
+
+### Features
+
+* **ai-tracking:** throttle local agent and retry failed answers ([#58](https://github.com/notz/vizcite/issues/58)) ([e511f5f](https://github.com/notz/vizcite/commit/e511f5f6122d07fdd6b6cf398b5f944d328bad3c))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-and-patch group with 15 updates ([#56](https://github.com/notz/vizcite/issues/56)) ([55d4a44](https://github.com/notz/vizcite/commit/55d4a44405b343fc1d044f2b36d9838fe085506a))
+
 ## [0.5.0](https://github.com/notz/vizcite/compare/v0.4.1...v0.5.0) (2026-12-04)
 
 
