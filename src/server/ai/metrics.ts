@@ -21,7 +21,7 @@ import {
   prompts,
 } from "@/server/db/schema";
 import { ownBrandTerms } from "@/server/ai/analysis/brand-match";
-import { eachDay, type DayRange, type PeriodRange } from "@/features/ai-tracking/period";
+import { eachBucket, eachDay, type Bucket, type DayRange, type PeriodRange } from "@/features/ai-tracking/period";
 import { citationShareOf, firstShareOf, shareOfVoice, top3ShareOf, type BrandScope } from "@/features/ai-insights/lib/metrics";
 import type {
   AnswerDetail,
@@ -119,6 +119,13 @@ function answerWhere(f: TrackerFilter, range: DayRange): SQL {
   if (f.modelVersions?.length) parts.push(sql`a.model in (${list(f.modelVersions)})`);
   if (f.excludeSimulated) parts.push(sql`a.provider <> ${SIMULATED_PROVIDER}`);
   return sql.join(parts, sql` and `);
+}
+
+/** Latest answer per prompt × engine × country in each bucket (retries and late additions never count twice); exposes `bucket` as a day string. */
+function latestPerBucket(w: SQL, bucket: Bucket): SQL {
+  const b = sql.raw(`date_trunc('${bucket}', a.answer_date)`);
+  return sql`select distinct on (${b}, a.prompt_id, a.engine, a.country) a.*, (${b})::date::text as bucket
+    from ai_answers a where ${w} order by ${b}, a.prompt_id, a.engine, a.country, a.answer_date desc, a.created_at desc`;
 }
 
 async function rows(query: SQL): Promise<Row[]> {
@@ -253,19 +260,20 @@ export function kpiDelta(k: KpiWithDelta, key: keyof TrackerKpis): number | null
 }
 
 /** Per-day series incl. the visibility mix (mentioned+cited / mentioned only / cited only / none). */
-export async function getDailySeries(f: TrackerFilter, range: DayRange): Promise<DayPoint[]> {
+export async function getDailySeries(f: TrackerFilter, range: DayRange, bucket: Bucket = "day"): Promise<DayPoint[]> {
   const w = answerWhere(f, range);
   const data = await rows(sql`
-    select a.answer_date::text d, count(*)::int answers,
+    with a as (${latestPerBucket(w, bucket)})
+    select a.bucket d, count(*)::int answers,
       count(*) filter (where a.brand_mentioned or a.brand_cited)::int visible,
       count(*) filter (where a.brand_mentioned)::int mentioned,
       count(*) filter (where a.brand_cited)::int cited,
       count(*) filter (where a.brand_mentioned and a.brand_cited)::int both,
       avg(${ownPosition(f)}) filter (where a.brand_mentioned)::float8 position,
       avg(a.sentiment)::float8 sentiment
-    from ai_answers a where ${w} group by 1`);
+    from a group by 1`);
   const byDay = new Map(data.map((r) => [String(r.d), r]));
-  return eachDay(range).map((date) => {
+  return eachBucket(range, bucket).map((date) => {
     const r = byDay.get(date);
     const answers = n(r?.answers);
     const both = n(r?.both);
@@ -288,7 +296,7 @@ export async function getDailySeries(f: TrackerFilter, range: DayRange): Promise
 }
 
 /** Competitor series for the Trends "Compare" selector (same KPI definitions per competitor). */
-export async function getCompetitorSeries(f: TrackerFilter, range: DayRange, competitorIds: string[]): Promise<CompareSeries[]> {
+export async function getCompetitorSeries(f: TrackerFilter, range: DayRange, competitorIds: string[], bucket: Bucket = "day"): Promise<CompareSeries[]> {
   if (!competitorIds.length) return [];
   const comps = await db
     .select({ id: competitors.id, name: competitors.name, color: competitors.color })
@@ -296,31 +304,31 @@ export async function getCompetitorSeries(f: TrackerFilter, range: DayRange, com
     .where(and(eq(competitors.projectId, f.projectId), inArray(competitors.id, competitorIds)));
   if (!comps.length) return [];
   const ids = comps.map((c) => c.id);
-  const w = answerWhere(f, range);
+  const cte = sql`with a as (${latestPerBucket(answerWhere(f, range), bucket)})`;
   const [totals, mentioned, visible, cited] = await Promise.all([
-    rows(sql`select a.answer_date::text d, count(*)::int answers from ai_answers a where ${w} group by 1`),
-    rows(sql`
-      select a.answer_date::text d, m.competitor_id cid, count(*)::int mentioned, avg(${mentionPosition(f)})::float8 position
-      from ai_mentions m join ai_answers a on a.id = m.answer_id
-      where ${w} and m.competitor_id in (${list(ids)}) group by 1, 2`),
-    rows(sql`
+    rows(sql`${cte} select a.bucket d, count(*)::int answers from a group by 1`),
+    rows(sql`${cte}
+      select a.bucket d, m.competitor_id cid, count(*)::int mentioned, avg(${mentionPosition(f)})::float8 position
+      from ai_mentions m join a on a.id = m.answer_id
+      where m.competitor_id in (${list(ids)}) group by 1, 2`),
+    rows(sql`${cte}
       select d, cid, count(distinct answer_id)::int visible from (
-        select a.answer_date::text d, m.competitor_id cid, m.answer_id from ai_mentions m join ai_answers a on a.id = m.answer_id
-        where ${w} and m.competitor_id in (${list(ids)})
+        select a.bucket d, m.competitor_id cid, m.answer_id from ai_mentions m join a on a.id = m.answer_id
+        where m.competitor_id in (${list(ids)})
         union all
-        select a.answer_date::text d, s.competitor_id cid, c.answer_id from ai_citations c
-        join ai_sources s on s.id = c.source_id join ai_answers a on a.id = c.answer_id
-        where ${w} and s.competitor_id in (${list(ids)})
+        select a.bucket d, s.competitor_id cid, c.answer_id from ai_citations c
+        join ai_sources s on s.id = c.source_id join a on a.id = c.answer_id
+        where s.competitor_id in (${list(ids)})
       ) x group by 1, 2`),
-    rows(sql`
-      select a.answer_date::text d, s.competitor_id cid, count(distinct c.answer_id)::int cited from ai_citations c
-      join ai_sources s on s.id = c.source_id join ai_answers a on a.id = c.answer_id
-      where ${w} and s.competitor_id in (${list(ids)}) group by 1, 2`),
+    rows(sql`${cte}
+      select a.bucket d, s.competitor_id cid, count(distinct c.answer_id)::int cited from ai_citations c
+      join ai_sources s on s.id = c.source_id join a on a.id = c.answer_id
+      where s.competitor_id in (${list(ids)}) group by 1, 2`),
   ]);
   const totalByDay = new Map(totals.map((r) => [String(r.d), n(r.answers)]));
   return comps.map((c) => {
     const values: CompareSeries["values"] = {};
-    for (const date of eachDay(range)) {
+    for (const date of eachBucket(range, bucket)) {
       const total = totalByDay.get(date) ?? 0;
       if (!total) continue;
       const m = mentioned.find((r) => r.d === date && r.cid === c.id);
@@ -658,9 +666,9 @@ function promptMarkets(p: { country: string; markets: string[] | null }): string
 }
 
 /** Markers for the trend chart: days on which prompts were added. */
-export async function getPromptAddedMarkers(projectId: string, range: DayRange): Promise<{ date: string; count: number }[]> {
+export async function getPromptAddedMarkers(projectId: string, range: DayRange, bucket: Bucket = "day"): Promise<{ date: string; count: number }[]> {
   const data = await rows(sql`
-    select (p.created_at at time zone 'UTC')::date::text d, count(*)::int cnt from prompts p
+    select date_trunc('${sql.raw(bucket)}', p.created_at at time zone 'UTC')::date::text d, count(*)::int cnt from prompts p
     where p.project_id = ${projectId} and (p.created_at at time zone 'UTC')::date between ${range.from}::date and ${range.to}::date
     group by 1 order by 1`);
   return data.map((r) => ({ date: String(r.d), count: n(r.cnt) }));

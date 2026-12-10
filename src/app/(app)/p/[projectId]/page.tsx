@@ -3,6 +3,7 @@ import { requireProject } from "@/server/auth/guards";
 import { getDashboard } from "@/server/ai/insights/dashboard";
 import { getSeoCards } from "@/server/ai/insights/seo-dashboard";
 import { parseInsightFilter } from "@/server/ai/insights/filters";
+import { bucketFor, periodOptions } from "@/features/ai-tracking/period";
 import { DashboardView } from "@/features/ai-insights/components/home/dashboard";
 
 export default async function ProjectHome({ params, searchParams }: PageProps<"/p/[projectId]">) {
@@ -10,7 +11,10 @@ export default async function ProjectHome({ params, searchParams }: PageProps<"/
   const ctx = await requireProject(projectId);
   const sp = await searchParams;
   // The home dashboard only exposes the period (engines/tags are refined on the insight pages).
-  const f = parseInsightFilter(projectId, { period: sp.period });
+  // Range buttons follow the tracking schedule (daily 7/30/90d, weekly 30/90d/All, monthly 90d/All).
+  const periods = periodOptions(bucketFor(ctx.project.trackingFrequency));
+  const period = typeof sp.period === "string" && periods.presets.some((x) => x.key === sp.period) ? sp.period : periods.default;
+  const f = parseInsightFilter(projectId, { period });
   // AI section + SEO cards load in parallel (each card reads stored data only).
   const [data, seo] = await Promise.all([getDashboard(ctx, f), getSeoCards(ctx, f.preset)]);
   const p = ctx.project;
@@ -20,6 +24,7 @@ export default async function ProjectHome({ params, searchParams }: PageProps<"/
         project={{ id: p.id, name: p.name, domain: p.domain, country: p.country, engines: p.engines ?? [] }}
         userName={ctx.user.name}
         data={data}
+        periods={periods}
         seo={seo}
         canManageProjects={ctx.permissions.has("projects.manage")}
       />

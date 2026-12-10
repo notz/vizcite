@@ -112,6 +112,7 @@ export function TrackerOverview({
   basePath,
   searchString,
   period,
+  periodPresets,
   from,
   to,
   kpi,
@@ -142,6 +143,7 @@ export function TrackerOverview({
   basePath: string;
   searchString: string;
   period: string;
+  periodPresets: { key: string; label: string }[];
   from?: string;
   to?: string;
   kpi: KpiKey;
@@ -224,9 +226,10 @@ export function TrackerOverview({
       >
         <PeriodSelect
           value={period}
+          presets={periodPresets}
           from={from}
           to={to}
-          onChange={(p) => patch({ period: p === "30d" ? null : p, from: null, to: null })}
+          onChange={(p) => patch({ period: p, from: null, to: null })}
           onCustom={(r) => patch({ period: "custom", from: r.from, to: r.to })}
         />
         <MultiSelect
