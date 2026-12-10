@@ -513,6 +513,7 @@ const settings = {
   cliProfile: "auto",
   checkinIntervalSeconds: 10,
   jobTimeoutMinutes: 30,
+  minJobIntervalSeconds: 0,
   autoCleanupHours: 24,
   autoUpdate: true,
 };
@@ -817,10 +818,11 @@ async function pollLoop() {
       continue;
     }
     const slots = Math.max(0, maxParallel() - running.size);
-    if (slots === 0) {
+    const gap = Math.max(pausedUntil - Date.now(), lastJobStart + (settings.minJobIntervalSeconds || 0) * 1000 - Date.now());
+    if (slots === 0 || gap > 0) {
       await new Promise((resolve) => {
         wakePoll = resolve;
-        setTimeout(resolve, 5000);
+        setTimeout(resolve, slots === 0 || gap > 5000 ? 5000 : gap);
       });
       wakePoll = null;
       continue;
@@ -828,12 +830,15 @@ async function pollLoop() {
     try {
       const res = await api(
         "/api/agent/poll",
-        { slots, running: [...running.keys()], runtimes: effectiveRuntime() ? installedRuntimes() : [], wait: 25 },
+        { slots: settings.minJobIntervalSeconds ? 1 : slots, running: [...running.keys()], runtimes: effectiveRuntime() ? installedRuntimes() : [], wait: 25 },
         { timeoutMs: 45_000 },
       );
       backoff.reset();
       for (const id of res?.cancel ?? []) cancelJob(id, "Cancelled from the dashboard");
-      for (const job of res?.jobs ?? []) void runJob(job);
+      for (const job of res?.jobs ?? []) {
+        lastJobStart = Date.now();
+        void runJob(job);
+      }
     } catch (e) {
       if (stopping) break;
       if (e instanceof AuthError) {
@@ -1152,6 +1157,7 @@ async function runCliTask(opts) {
     const machineIssue = classifyCliError(runtime, err);
     return { ...base, status: "failed", error: err, model: r.model, usage: r.usage, retryable: !!machineIssue };
   }
+  limitStreak = 0;
   const text = r.text ?? "";
   let json;
   if (r.structured !== undefined) json = r.structured;
@@ -1161,6 +1167,9 @@ async function runCliTask(opts) {
 }
 
 const cliWarnings = new Map();
+let pausedUntil = 0; // usage limit: stop claiming jobs until then
+let limitStreak = 0;
+let lastJobStart = 0;
 
 /**
  * Failures caused by this machine's CLI setup (not logged in, usage limit, overloaded) are retried on
@@ -1171,7 +1180,14 @@ function classifyCliError(runtime, err) {
   let hint = null;
   if (/not logged in|please run \/login|codex login|invalid api key|authentication_error|oauth token (has )?expired|unauthorized/i.test(err))
     hint = `${label} is not logged in on this machine — run \`${runtime === "claude" ? "claude" : "codex login"}\` once in a terminal.`;
-  else if (/usage limit|rate.?limit|quota|429|overloaded|529/i.test(err)) hint = `${label} hit a usage/rate limit on this machine.`;
+  else if (/usage limit|rate.?limit|quota|429|overloaded|529/i.test(err)) {
+    hint = `${label} hit a usage/rate limit on this machine.`;
+    // Back off 30 min, 1 h, 2 h, then 5 h (the subscription window); a job that succeeds resets the streak.
+    if (Date.now() >= pausedUntil) {
+      pausedUntil = Date.now() + [30, 60, 120, 300][Math.min(limitStreak++, 3)] * 60_000;
+      hint += ` Pausing jobs until ${new Date(pausedUntil).toLocaleTimeString()}.`;
+    }
+  }
   if (!hint) return null;
   const last = cliWarnings.get(hint) ?? 0;
   if (Date.now() - last > 10 * 60_000) {

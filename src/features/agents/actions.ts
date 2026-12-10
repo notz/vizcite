@@ -70,6 +70,7 @@ const settingsInput = z.object({
     .optional()
     .transform((v) => (v === "" ? null : v)),
   maxParallel: z.number().int().min(1).max(32).nullable().optional(),
+  minJobIntervalSeconds: z.number().int().min(0).max(3600).nullable().optional(),
   autoUpdate: z.boolean().optional(),
   allowedKinds: z.array(z.enum(["llm", "web-search", "chat", "test"])).max(4).optional(),
   cliProfile: z.enum(["auto", "lean", "full"]).optional(),

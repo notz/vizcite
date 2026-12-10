@@ -141,6 +141,7 @@ export type CheckinResponse = {
     cliProfile: "auto" | "lean" | "full";
     checkinIntervalSeconds: number;
     jobTimeoutMinutes: number;
+    minJobIntervalSeconds: number;
     autoCleanupHours: number;
     autoUpdate: boolean;
   };
@@ -351,6 +352,7 @@ export async function handleCheckin(agent: AgentRow, body: CheckinBody, ip: stri
       cliProfile: agent.cliProfile,
       checkinIntervalSeconds: settings.checkinIntervalSeconds,
       jobTimeoutMinutes: settings.jobTimeoutMinutes,
+      minJobIntervalSeconds: agent.minJobIntervalSeconds ?? settings.minJobIntervalSeconds,
       autoCleanupHours: settings.autoCleanupHours,
       autoUpdate: autoUpdate && !localBlock,
     },

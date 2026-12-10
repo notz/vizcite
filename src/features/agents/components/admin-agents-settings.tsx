@@ -12,6 +12,7 @@ export type AgentsSettingsValues = {
   autoCleanupHours: number;
   jobTimeoutMinutes: number;
   defaultMaxParallelJobs: number;
+  minJobIntervalSeconds: number;
   allowAutoUpdate: boolean;
 };
 
@@ -39,6 +40,9 @@ export function AdminAgentsSettings({ initial }: { initial: { values: AgentsSett
         <Rows>
           <SettingRow label="Default parallel jobs" description="Per agent, unless overridden on the agent or with --max-parallel." htmlFor="ag-parallel">
             <NumberInput id="ag-parallel" value={v.defaultMaxParallelJobs} min={1} max={32} suffix="jobs" onChange={(x) => form.set("defaultMaxParallelJobs", x)} />
+          </SettingRow>
+          <SettingRow label="Delay between jobs" description="Minimum pause between job starts per agent. Raise it if a Claude subscription hits its 5-hour limit. 0 = no delay." htmlFor="ag-interval-jobs">
+            <NumberInput id="ag-interval-jobs" value={v.minJobIntervalSeconds} min={0} max={3600} suffix="seconds" onChange={(x) => form.set("minJobIntervalSeconds", x)} />
           </SettingRow>
           <SettingRow label="Job timeout" description="A CLI session running longer is stopped and marked as timed out." htmlFor="ag-timeout">
             <div className="flex items-center gap-2">

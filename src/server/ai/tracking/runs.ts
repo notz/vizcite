@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, max, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { aiAnswers, aiRuns, projects, prompts } from "@/server/db/schema";
 import { enqueueJob } from "@/server/jobs/queue";
@@ -384,6 +384,25 @@ export function isDue(frequency: string, last: Date | null, now = new Date()): b
   return false;
 }
 
+const RETRY_AFTER_MS = 2 * 3600_000;
+const MAX_RETRIES_PER_DAY = 3;
+
+/** A run today that left failed answers (e.g. agent hit its usage limit) is re-run after a pause; ok answers are skipped. */
+export function isRetryDue(todayRuns: { createdAt: Date; failedTasks: number; status: string }[], now = new Date()): boolean {
+  if (!todayRuns.length || todayRuns.length > MAX_RETRIES_PER_DAY) return false;
+  const latest = todayRuns.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+  if (latest.status === "queued" || latest.status === "running" || latest.failedTasks === 0) return false;
+  return now.getTime() - latest.createdAt.getTime() >= RETRY_AFTER_MS;
+}
+
+async function retryDue(projectId: string): Promise<boolean> {
+  const rows = await db
+    .select({ createdAt: aiRuns.createdAt, failedTasks: aiRuns.failedTasks, status: aiRuns.status })
+    .from(aiRuns)
+    .where(and(eq(aiRuns.projectId, projectId), eq(aiRuns.fullRun, true), gte(aiRuns.createdAt, startOfUtcDay(new Date()))));
+  return isRetryDue(rows);
+}
+
 /** Hourly schedule: start runs for every project whose tracking frequency is due. */
 export async function runDueProjects(): Promise<{ started: string[]; skipped: number }> {
   await closeStaleRuns();
@@ -412,7 +431,7 @@ export async function runDueProjects(): Promise<{ started: string[]; skipped: nu
       skipped++;
       continue;
     }
-    if (!isDue(p.frequency, await lastFullRun(p.id))) {
+    if (!isDue(p.frequency, await lastFullRun(p.id)) && !(await retryDue(p.id))) {
       skipped++;
       continue;
     }

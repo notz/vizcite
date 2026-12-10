@@ -24,6 +24,7 @@ export type AgentView = {
   workDir: string | null;
   effectiveWorkDir: string | null;
   maxParallel: number | null;
+  minJobIntervalSeconds: number | null;
   effectiveMaxParallel: number | null;
   autoUpdate: boolean;
   allowedKinds: string[];
@@ -83,6 +84,7 @@ export async function toAgentView(
     workDir: a.workDir,
     effectiveWorkDir: a.effectiveWorkDir,
     maxParallel: a.maxParallel,
+    minJobIntervalSeconds: a.minJobIntervalSeconds,
     effectiveMaxParallel: a.effectiveMaxParallel,
     autoUpdate: a.autoUpdate,
     allowedKinds: a.allowedKinds,
