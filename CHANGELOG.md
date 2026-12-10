@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/notz/vizcite/compare/v0.6.0...v0.7.0) (2026-12-10)
+
+
+### Features
+
+* **charts:** bucket AI and rank trend charts by check schedule ([#59](https://github.com/notz/vizcite/issues/59)) ([f2f8977](https://github.com/notz/vizcite/commit/f2f8977f7f7ed027e29c0fe3949d91c8925c10fd))
+
 ## [0.6.0](https://github.com/notz/vizcite/compare/v0.5.0...v0.6.0) (2026-12-10)
 
 
