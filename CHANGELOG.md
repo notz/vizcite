@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.1](https://github.com/notz/vizcite/compare/v0.7.0...v0.7.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump motion from 14.14.0 to 15.0.3 ([#63](https://github.com/notz/vizcite/issues/63)) ([4f75423](https://github.com/notz/vizcite/commit/4f75423d014a093c554da4877275022ff7389a8d))
+* **deps:** bump the minor-and-patch group across 1 directory with 21 updates ([#64](https://github.com/notz/vizcite/issues/64)) ([b2e51bb](https://github.com/notz/vizcite/commit/b2e51bb63b48b43ab436d4cec50992cdae73426c))
+* **deps:** bump unpdf from 2.2.3 to 3.1.0 ([#62](https://github.com/notz/vizcite/issues/62)) ([eddae1c](https://github.com/notz/vizcite/commit/eddae1caac2d9be993eb81e8aa100024579fd195))
+
 ## [0.7.0](https://github.com/notz/vizcite/compare/v0.6.0...v0.7.0) (2026-12-10)
 
 
