@@ -3,8 +3,10 @@ import path from "node:path";
 import { env } from "@/server/env";
 import { rateLimit } from "@/server/rate-limit";
 import { clientIpSync } from "@/server/http/request";
+import { readBytesCapped } from "@/server/reports/safe-fetch";
 
 const MAX_CACHED = 20_000;
+const MAX_BYTES = 512 * 1024;
 let cachedCount: number | null = null;
 
 function imageType(ct: string | null): string {
@@ -22,7 +24,12 @@ const EMPTY_PNG = Buffer.from(
 export async function GET(req: Request, ctx: RouteContext<"/api/favicon/[domain]">) {
   if (!rateLimit(`favicon:${clientIpSync(req.headers) ?? "?"}`, 300, 60_000)) return new Response("Too many requests", { status: 429 });
   const { domain: raw } = await ctx.params;
-  const domain = decodeURIComponent(raw).toLowerCase().replace(/^www\./, "");
+  let domain: string;
+  try {
+    domain = decodeURIComponent(raw).toLowerCase().replace(/^www\./, "");
+  } catch {
+    return new Response("Bad domain", { status: 400 });
+  }
   if (!DOMAIN_RE.test(domain)) return new Response("Bad domain", { status: 400 });
   const dir = path.join(env.dataDir, "favicons");
   const file = path.join(dir, `${domain}.bin`);
@@ -31,8 +38,10 @@ export async function GET(req: Request, ctx: RouteContext<"/api/favicon/[domain]
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
   };
+  let cached = false;
   try {
     const stat = await fs.stat(file);
+    cached = true;
     if (Date.now() - stat.mtimeMs < TTL_MS) {
       const buf = await fs.readFile(file);
       if (buf.length === 0) return new Response("Not found", { status: 404 });
@@ -43,15 +52,16 @@ export async function GET(req: Request, ctx: RouteContext<"/api/favicon/[domain]
   }
   try {
     const res = await fetch(`https://icons.duckduckgo.com/ip3/${domain}.ico`, { signal: AbortSignal.timeout(5000) });
-    const buf = res.ok ? Buffer.from(await res.arrayBuffer()) : Buffer.alloc(0);
+    // null = larger than the cap (the download is aborted) → treated as missing.
+    const buf = (res.ok ? await readBytesCapped(res, MAX_BYTES) : null) ?? Buffer.alloc(0);
     await fs.mkdir(dir, { recursive: true });
     if (cachedCount === null) cachedCount = (await fs.readdir(dir).catch(() => [])).length;
     // DuckDuckGo returns a generic placeholder for unknown sites — treat tiny images as missing.
     if (cachedCount < MAX_CACHED) {
-      await fs.writeFile(file, buf.length > 200 && buf.length < 512 * 1024 ? buf : Buffer.alloc(0));
-      cachedCount++;
+      await fs.writeFile(file, buf.length > 200 ? buf : Buffer.alloc(0));
+      if (!cached) cachedCount++;
     }
-    if (buf.length <= 200 || buf.length >= 512 * 1024) return new Response("Not found", { status: 404 });
+    if (buf.length <= 200) return new Response("Not found", { status: 404 });
     return new Response(new Uint8Array(buf), { headers: { ...headers, "Content-Type": imageType(res.headers.get("content-type")) } });
   } catch {
     return new Response(new Uint8Array(EMPTY_PNG), { status: 404, headers: { "Content-Type": "image/png" } });
