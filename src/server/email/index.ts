@@ -63,6 +63,11 @@ export async function usesDefaultMailServer(): Promise<boolean> {
   return !smtp.enabled && (await defaultTransport()) !== null;
 }
 
+/** How `sendMail` would deliver right now, without sending anything. */
+export async function mailTransport(): Promise<MailResult["transport"]> {
+  return (await buildTransport()) ? "smtp" : "log";
+}
+
 /**
  * Sends an email via the configured SMTP server (Amazon SES SMTP supported out of the box).
  * Without SMTP configured the message is written to the server log so the instance still works.

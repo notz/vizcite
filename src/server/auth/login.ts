@@ -4,7 +4,7 @@ import { db } from "@/server/db/client";
 import { invitations, loginTokens, users } from "@/server/db/schema";
 import { hmac, randomDigits, randomToken, sha256, timingSafeEqualStr } from "@/server/crypto";
 import { getSetting } from "@/server/settings";
-import { sendMail, appUrl } from "@/server/email";
+import { sendMail, appUrl, mailTransport } from "@/server/email";
 import { magicLinkEmail } from "@/server/email/templates";
 import { rateLimit } from "@/server/rate-limit";
 import { logAudit } from "@/server/audit";
@@ -45,9 +45,10 @@ export async function requestLogin(rawEmail: string, next?: string | null): Prom
   }
 
   const generic = authSettings.genericLoginResponse;
-  const denied = (reason: string): LoginRequestResult => {
+  const denied = async (reason: string): Promise<LoginRequestResult> => {
     void logAudit("auth.login_denied", { meta: { email, reason } });
-    return generic ? { ok: true, generic: true, transport: "log", email } : { ok: false, error: reason };
+    // Same transport as a real send: the login form shows it, so a fixed value would reveal who has an account.
+    return generic ? { ok: true, generic: true, transport: await mailTransport(), email } : { ok: false, error: reason };
   };
 
   if (!(await isEmailDomainAllowed(email))) {
@@ -154,24 +155,26 @@ export async function verifyLoginCode(rawEmail: string, code: string): Promise<{
   const email = normalizeEmail(rawEmail);
   const { ip } = await getRequestMeta();
   if (!rateLimit(`code:${ip ?? "?"}`, 30, 60 * 60 * 1000)) return { ok: false, error: "Too many attempts. Try again later." };
+  // Per-email cap across all tokens (IP-independent). Like the shared error below it also applies to emails without
+  // a pending code, so the answers don't reveal who has an account.
+  if (!rateLimit(`code:email:${email}`, 10, 60 * 60 * 1000)) return { ok: false, error: "Too many attempts. Request a new sign-in link later." };
+  const invalid = { ok: false as const, error: "The code is invalid or expired. Check it or request a new sign-in link." };
   const [row] = await db
     .select()
     .from(loginTokens)
     .where(and(eq(loginTokens.email, email), isNull(loginTokens.usedAt), gt(loginTokens.expiresAt, new Date())))
     .orderBy(desc(loginTokens.createdAt))
     .limit(1);
-  if (!row || !row.codeHash) return { ok: false, error: "The code is invalid or expired." };
-  // Per-email cap across all tokens (IP-independent), then reserve an attempt atomically
-  // *before* comparing so parallel guesses can't share one attempt.
-  if (!rateLimit(`code:email:${email}`, 10, 60 * 60 * 1000)) return { ok: false, error: "Too many attempts. Request a new sign-in link later." };
+  if (!row || !row.codeHash) return invalid;
+  // Reserve an attempt atomically *before* comparing so parallel guesses can't share one attempt.
   const [reserved] = await db
     .update(loginTokens)
     .set({ attempts: sql`${loginTokens.attempts} + 1` })
     .where(and(eq(loginTokens.id, row.id), lt(loginTokens.attempts, 5), isNull(loginTokens.usedAt)))
     .returning({ id: loginTokens.id });
-  if (!reserved) return { ok: false, error: "Too many wrong codes. Request a new sign-in link." };
+  if (!reserved) return invalid;
   if (!timingSafeEqualStr(row.codeHash, hmac(`${email}:${code.replace(/\s+/g, "")}`, "login-code"))) {
-    return { ok: false, error: "The code is incorrect." };
+    return invalid;
   }
   try {
     const { redirectTo } = await completeLogin(row);
