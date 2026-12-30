@@ -4,7 +4,7 @@ export type JobContext = {
   job: JobRow;
   /** Update the job's progress JSON (shown in UIs). */
   progress: (p: Record<string, unknown>) => Promise<void>;
-  /** True when the job was cancelled from the UI; long handlers should check periodically. */
+  /** True when the job was cancelled, timed out or is no longer owned by this attempt; long handlers should check periodically. */
   isCancelled: () => Promise<boolean>;
   /** Aborted when the attempt times out. Pass it to fetch/SDK calls; `isCancelled()` also turns true. */
   signal: AbortSignal;

@@ -1,11 +1,9 @@
 import "server-only";
 import os from "node:os";
 import { Cron } from "croner";
-import { eq } from "drizzle-orm";
-import { db, rawSql } from "@/server/db/client";
-import { jobs } from "@/server/db/schema";
+import { rawSql } from "@/server/db/client";
 import { getSetting } from "@/server/settings";
-import { claimJobs, completeJob, failJob, recoverStaleJobs, releaseWorkerJobs, setJobProgress, type JobRow } from "./queue";
+import { claimJobs, completeJob, failJob, heartbeatJob, ownsJob, recoverStaleJobs, releaseWorkerJobs, setJobProgress, type JobRow } from "./queue";
 import { getHandlers, getSchedules } from "./define";
 import "./registry";
 
@@ -41,23 +39,15 @@ async function runOne(job: JobRow) {
   const abort = new AbortController();
   // Heartbeat: keeps `locked_at` fresh so stale-job recovery only picks up jobs whose worker died.
   const heartbeat = setInterval(() => {
-    void db
-      .update(jobs)
-      .set({ lockedAt: new Date() })
-      .where(eq(jobs.id, job.id))
-      .catch(() => {});
+    void heartbeatJob(job).catch(() => {});
   }, 60_000);
   let work: Promise<unknown> | undefined;
   try {
     work = handler.run(job.payload as never, {
       job,
       signal: abort.signal,
-      progress: (p) => setJobProgress(job.id, p),
-      isCancelled: async () => {
-        if (abort.signal.aborted) return true;
-        const [row] = await db.select({ status: jobs.status }).from(jobs).where(eq(jobs.id, job.id)).limit(1);
-        return row?.status === "cancelled";
-      },
+      progress: (p) => setJobProgress(job, p),
+      isCancelled: async () => abort.signal.aborted || !(await ownsJob(job)),
       log: (...args) => console.info(`[job:${job.type}:${job.id}]`, ...args),
     });
     const result = await Promise.race([
@@ -66,8 +56,7 @@ async function runOne(job: JobRow) {
         timer = setTimeout(() => reject(new TimeoutError(`Timed out after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
       }),
     ]);
-    const [row] = await db.select({ status: jobs.status }).from(jobs).where(eq(jobs.id, job.id)).limit(1);
-    if (row?.status !== "cancelled") await completeJob(job.id, result);
+    await completeJob(job, result);
     console.info(`[jobs] ✓ ${job.type} ${job.id} (${Date.now() - started}ms)`);
   } catch (err) {
     console.error(`[jobs] ✗ ${job.type} ${job.id}:`, err instanceof Error ? err.message : err);

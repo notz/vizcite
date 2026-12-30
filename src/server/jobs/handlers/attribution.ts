@@ -27,7 +27,7 @@ defineJob<{ sourceId: string }>({
   type: "attribution.import",
   concurrency: 2,
   timeoutMs: 20 * 60_000,
-  run: async (payload) => runSourceImport(payload.sourceId),
+  run: async (payload, ctx) => runSourceImport(payload.sourceId, ctx.isCancelled),
 });
 
 /** Retention: pending (encrypted) payloads 7 days, webhook logs 30 days. */

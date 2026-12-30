@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { inArray, like } from "drizzle-orm";
+import { inArray, like, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { jobs } from "@/server/db/schema";
-import { claimJobs, enqueueJob, failJob, recoverStaleJobs, releaseWorkerJobs } from "./queue";
+import { cancelJob, claimJobs, completeJob, enqueueJob, failJob, ownsJob, recoverStaleJobs, releaseWorkerJobs } from "./queue";
 
 // Runs against the dev/CI Postgres. Test job types are unique, so real jobs are never claimed.
 const T = `qtest-${Date.now()}`;
@@ -39,9 +39,41 @@ describe("failJob", () => {
     const [after] = await db.select().from(jobs).where(inArray(jobs.id, [first!.id]));
     expect(after!.status).toBe("queued");
     expect(after!.runAt.getTime()).toBeGreaterThan(Date.now());
-    await failJob({ ...first!, attempts: 2 }, new Error("boom"));
+    await db.update(jobs).set({ runAt: sql`now()` }).where(inArray(jobs.id, [first!.id]));
+    const [second] = await claimJobs("w1", { [type]: 1 }, 1);
+    await failJob(second!, new Error("boom"));
     const [done] = await db.select().from(jobs).where(inArray(jobs.id, [first!.id]));
     expect(done!.status).toBe("failed");
+  });
+});
+
+describe("attempt ownership", () => {
+  const load = async (id: string) => (await db.select().from(jobs).where(inArray(jobs.id, [id])))[0]!;
+
+  it("keeps a cancelled job cancelled when its handler then throws or finishes", async () => {
+    const type = `${T}-g`;
+    await enqueueJob(type, {}, { maxAttempts: 3 });
+    const [job] = await claimJobs("w1", { [type]: 1 }, 1);
+    expect(await ownsJob(job!)).toBe(true);
+    await cancelJob(job!.id);
+    expect(await ownsJob(job!)).toBe(false);
+    await failJob(job!, new Error("Cancelled"));
+    expect((await load(job!.id)).status).toBe("cancelled");
+    await completeJob(job!, "done");
+    expect((await load(job!.id)).status).toBe("cancelled");
+  });
+
+  it("ignores an old attempt once the same worker claimed the job again", async () => {
+    const type = `${T}-h`;
+    await enqueueJob(type, {}, { maxAttempts: 3 });
+    const [old] = await claimJobs("w1", { [type]: 1 }, 1);
+    await db.update(jobs).set({ status: "queued", lockedBy: null }).where(inArray(jobs.id, [old!.id]));
+    const [current] = await claimJobs("w1", { [type]: 1 }, 1);
+    await completeJob(old!, "old");
+    await failJob(old!, new Error("old"));
+    expect(await load(old!.id)).toMatchObject({ status: "running", lockedBy: current!.lockedBy });
+    await completeJob(current!, "new");
+    expect(await load(old!.id)).toMatchObject({ status: "succeeded", result: "new" });
   });
 });
 
