@@ -36,6 +36,20 @@ export function visitorHash(day: string, ip: string): string {
   return sha256(`${day}:${ip}`);
 }
 
+/**
+ * One result mail per recipient and UTC day, shared by all IPs and instances of the app (a row on the daily
+ * ledger keyed by sha256 of the lowercased address, never the address itself). True when this call won the slot.
+ */
+export async function claimResultMail(email: string, day: string): Promise<boolean> {
+  maybeCleanup(day);
+  const rows = await db
+    .insert(freeToolCounters)
+    .values({ day, key: `mail:${sha256(email.trim().toLowerCase())}`, runs: 1 })
+    .onConflictDoNothing()
+    .returning({ key: freeToolCounters.key });
+  return rows.length > 0;
+}
+
 const KEEP_DAYS = 3;
 let lastCleanupDay: string | null = null;
 

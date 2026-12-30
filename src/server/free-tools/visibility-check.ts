@@ -47,7 +47,7 @@ import type {
 } from "@/features/visibility-check/types";
 import { jsonResponse, readToolBody } from "./public";
 import { verifyTurnstile } from "./turnstile";
-import { visitorHash } from "./budget";
+import { claimResultMail, visitorHash } from "./budget";
 import { ipIdentity, normalizeDomain, utcDay } from "./domain";
 import { runReadinessCheck } from "./visibility-readiness";
 import {
@@ -1014,6 +1014,9 @@ function resultUrl(row: CheckRow): string {
 }
 
 async function sendResultEmail(row: CheckRow, to: string) {
+  // The address is unverified: mail each check once, and each recipient once a day however many IPs ask.
+  if (row.emailSentAt) return;
+  if (!(await claimResultMail(to, utcDay()))) return;
   const general = await getSetting("general");
   const r = row.readinessScore;
   const v = row.visibilityScore;
