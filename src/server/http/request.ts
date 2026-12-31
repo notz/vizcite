@@ -57,6 +57,7 @@ export function isSameOrigin(req: Request): boolean {
   try {
     const o = new URL(origin);
     const app = new URL(env.appUrl);
+    if (o.protocol !== app.protocol) return false;
     if (o.host === app.host) return true;
     const reqHost = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
     return !!reqHost && o.host === reqHost;
