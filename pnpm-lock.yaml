@@ -255,8 +255,8 @@ importers:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       nodemailer:
-        specifier: ^10.6.7
-        version: 10.6.7
+        specifier: ^11.4.1
+        version: 11.4.1
       openai:
         specifier: ^7.82.1
         version: 7.82.1(undici@8.14.1)(ws@8.23.0)(zod@4.6.7)
@@ -4746,8 +4746,8 @@ packages:
     resolution: {integrity: sha512-PfvofsGQ+MiOQIPkX9fU8ELUWmy5zL74CdQaph/ismKszfFkfwXaw0cGiwbwym2hT9k5+mdyl8O5WQ1MD8EHmA==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.7:
-    resolution: {integrity: sha512-oM3qCUHeOdWD7Y88IymeI/zl33dbg585hKl49e1inGhb5Z9fSOGSdrXXTCkbw6389t6Dhwf369nyF1z2tGnvLQ==}
+  nodemailer@11.4.1:
+    resolution: {integrity: sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg==}
     engines: {node: '>=20.0.0'}
 
   npm-run-path@4.0.1:
@@ -10109,7 +10109,7 @@ snapshots:
 
   node-releases@2.0.65: {}
 
-  nodemailer@10.6.7: {}
+  nodemailer@11.4.1: {}
 
   npm-run-path@4.0.1:
     dependencies:
