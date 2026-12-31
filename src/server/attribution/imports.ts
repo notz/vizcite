@@ -243,7 +243,7 @@ export function isImportProvider(provider: string) {
 }
 
 /** Runs an API import for a connected source (called from the job handler). */
-export async function runSourceImport(sourceId: string): Promise<{ imported: number; merged: number }> {
+export async function runSourceImport(sourceId: string, isCancelled?: () => Promise<boolean>): Promise<{ imported: number; merged: number }> {
   const row = await getSourceById(sourceId);
   if (!row || row.status === "disconnected") return { imported: 0, merged: 0 };
   const pull = PULLERS[row.provider];
@@ -254,7 +254,12 @@ export async function runSourceImport(sourceId: string): Promise<{ imported: num
     const settings = await getAttributionSettings(row.projectId);
     let imported = 0;
     let merged = 0;
+    let stopped = false;
     for (const input of inputs) {
+      if (await isCancelled?.()) {
+        stopped = true;
+        break;
+      }
       const r = await ingestResponse(row.projectId, input, { sourceType: "integration", provider: row.provider, customChannels: settings.survey.channels });
       if (r.created) imported++;
       if (r.merged) merged++;
@@ -264,13 +269,12 @@ export async function runSourceImport(sourceId: string): Promise<{ imported: num
       projectId: row.projectId,
       provider: row.provider,
       mergeConfig: {
-        importSince: (newest ?? sinceDate(row)).toISOString(),
+        // Stopped early: keep the old start so the next import fetches the rest.
+        ...(stopped ? {} : { importSince: (newest ?? sinceDate(row)).toISOString() }),
         eventCount: prevCount + imported,
         ...(imported ? { lastEventAt: new Date().toISOString() } : {}),
       },
-      lastSyncAt: new Date(),
-      lastError: null,
-      status: "connected",
+      ...(stopped ? {} : { lastSyncAt: new Date(), lastError: null, status: "connected" as const }),
     });
     return { imported, merged };
   } catch (err) {
