@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.8.0](https://github.com/notz/vizcite/compare/v0.7.0...v0.8.0) (2026-12-31)
+
+
+### Features
+
+* add generative AI scope to Search Console performance ([#69](https://github.com/notz/vizcite/issues/69)) ([ad8d413](https://github.com/notz/vizcite/commit/ad8d4137fb9145d6fbc4b646893467fce0997147))
+
+
+### Bug Fixes
+
+* **auth:** give identical login answers for unknown accounts ([#70](https://github.com/notz/vizcite/issues/70)) ([f9b5688](https://github.com/notz/vizcite/commit/f9b56886143899093d35af071f2b6cdd92011a7b))
+* **deps:** bump motion from 14.14.0 to 15.0.3 ([#63](https://github.com/notz/vizcite/issues/63)) ([4f75423](https://github.com/notz/vizcite/commit/4f75423d014a093c554da4877275022ff7389a8d))
+* **deps:** bump nodemailer from 10.6.7 to 11.4.1 ([#67](https://github.com/notz/vizcite/issues/67)) ([d38211e](https://github.com/notz/vizcite/commit/d38211e835348b71274c1fa9963500462d3135dd))
+* **deps:** bump the minor-and-patch group across 1 directory with 21 updates ([#64](https://github.com/notz/vizcite/issues/64)) ([b2e51bb](https://github.com/notz/vizcite/commit/b2e51bb63b48b43ab436d4cec50992cdae73426c))
+* **deps:** bump the minor-and-patch group with 6 updates ([#66](https://github.com/notz/vizcite/issues/66)) ([d27ab16](https://github.com/notz/vizcite/commit/d27ab16fe883dc35c8d949ab908305332b619eab))
+* **deps:** bump unpdf from 2.2.3 to 3.1.0 ([#62](https://github.com/notz/vizcite/issues/62)) ([eddae1c](https://github.com/notz/vizcite/commit/eddae1caac2d9be993eb81e8aa100024579fd195))
+* harden favicon proxy, origin check and CI token ([#71](https://github.com/notz/vizcite/issues/71)) ([1066e94](https://github.com/notz/vizcite/commit/1066e94b95ee5600960ac37f64b38239b1c2e61d))
+* **jobs:** keep cancelled jobs cancelled and ignore outdated attempts ([#72](https://github.com/notz/vizcite/issues/72)) ([f87e010](https://github.com/notz/vizcite/commit/f87e010f690ebb4b58c67dc1dd107152b1a2b02e))
+* send only startDate and endDate in GA4 dateRanges ([#68](https://github.com/notz/vizcite/issues/68)) ([a0f4e48](https://github.com/notz/vizcite/commit/a0f4e483480740421443e1a11c43e0ad840abe98))
+
 ## [0.7.0](https://github.com/notz/vizcite/compare/v0.6.0...v0.7.0) (2026-12-10)
 
 
