@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/notz/vizcite/compare/v0.8.0...v0.8.1) (2026-12-31)
+
+
+### Documentation
+
+* **website:** address self-hosters instead of developers on the home page ([#73](https://github.com/notz/vizcite/issues/73)) ([0bf3ab0](https://github.com/notz/vizcite/commit/0bf3ab062b85a2c106c3e5af07d4b1c835c11bbf))
+
 ## [0.8.0](https://github.com/notz/vizcite/compare/v0.7.0...v0.8.0) (2026-12-31)
 
 
